@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">悬浮启动器</string>
+    <string name="tile_label">悬浮启动器</string>
+    <string name="notification_channel_name">悬浮启动器常驻服务</string>
+    <string name="notification_title">悬浮启动器运行中</string>
+    <string name="notification_text">点击呼出悬浮面板，或在屏幕边缘滑动启动应用</string>
+</resources>
