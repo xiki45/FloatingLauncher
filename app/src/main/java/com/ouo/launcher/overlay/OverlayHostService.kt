@@ -16,6 +16,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
@@ -53,9 +54,11 @@ class OverlayHostService : Service(), OverlayHostContext {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         triggerConfig = TriggerConfig(this)
-        modules = ModuleRegistry.createDefaultModules()
+        modules = loadModules()
         isRunning = true
     }
+
+    private fun loadModules(): List<OverlayModule> = ModuleRegistry.createEnabledModules(this)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -97,7 +100,16 @@ class OverlayHostService : Service(), OverlayHostContext {
             ACTION_UPDATE_TRIGGER -> {
                 ensureForeground()
                 if (Settings.canDrawOverlays(this)) {
-                    updateTriggerHandlePosition()
+                    ensureTriggerHandle()
+                }
+                return START_STICKY
+            }
+
+            ACTION_RELOAD_MODULES -> {
+                ensureForeground()
+                if (Settings.canDrawOverlays(this)) {
+                    ensureTriggerHandle()
+                    reloadModulesInternal()
                 }
                 return START_STICKY
             }
@@ -122,6 +134,7 @@ class OverlayHostService : Service(), OverlayHostContext {
         val updatedColors = MonetTheme.resolve(this)
         triggerHandleView?.applyTheme(updatedColors)
         panelView?.applyTheme(updatedColors)
+        updateTriggerHandlePosition(newConfig.orientation)
     }
 
     override fun onDestroy() {
@@ -234,8 +247,10 @@ class OverlayHostService : Service(), OverlayHostContext {
         }
 
         val density = resources.displayMetrics.density
-        val handleWidth = (26 * density).toInt()
-        val handleHeight = (108 * density).toInt()
+        val handleHeight = (triggerConfig.heightDp * density).toInt()
+        val handleWidth = ((triggerConfig.barWidthDp + 18) * density)
+            .toInt()
+            .coerceAtLeast((24 * density).toInt())
         val screenHeight = currentScreenHeight()
 
         val view = EdgeTriggerHandleView(
@@ -243,7 +258,7 @@ class OverlayHostService : Service(), OverlayHostContext {
             edge = triggerConfig.edge,
             listener = object : EdgeTriggerHandleView.Listener {
                 override fun onTap() {
-                    showPanel(ModuleRegistry.MODULE_APP_LAUNCHER)
+                    showPanel(modules.firstOrNull()?.id ?: ModuleRegistry.MODULE_APP_LAUNCHER)
                 }
 
                 override fun onSlideStart(rawX: Float, rawY: Float) {
@@ -258,9 +273,12 @@ class OverlayHostService : Service(), OverlayHostContext {
                     val lp = triggerLayoutParams ?: return
                     val v = triggerHandleView ?: return
                     val h = currentScreenHeight()
-                    val clampedY = (rawY - handleHeight / 2f)
+                    val currentHandleHeight = lp.height
+                    val minY = (h * 0.12f).toInt()
+                    val maxY = ((h * 0.88f).toInt() - currentHandleHeight).coerceAtLeast(minY)
+                    val clampedY = (rawY - currentHandleHeight / 2f)
                         .toInt()
-                        .coerceIn((h * 0.12f).toInt(), (h * 0.88f).toInt() - handleHeight)
+                        .coerceIn(minY, maxY)
                     lp.y = clampedY
                     if (v.isAttachedToWindow) {
                         windowManager.updateViewLayout(v, lp)
@@ -272,7 +290,9 @@ class OverlayHostService : Service(), OverlayHostContext {
                     triggerConfig.verticalRatio = rawY / h.toFloat()
                 }
             }
-        )
+        ).apply {
+            setAppearance(triggerConfig.alpha, triggerConfig.barWidthDp)
+        }
 
         val gravity = if (triggerConfig.edge == TriggerEdge.RIGHT) {
             Gravity.TOP or Gravity.END
@@ -296,12 +316,22 @@ class OverlayHostService : Service(), OverlayHostContext {
         windowManager.addView(view, lp)
         triggerHandleView = view
         triggerLayoutParams = lp
+        updateTriggerHandleVisibility()
     }
 
-    private fun updateTriggerHandlePosition() {
+    private fun updateTriggerHandlePosition(orientation: Int = resources.configuration.orientation) {
         val view = triggerHandleView ?: return
         val lp = triggerLayoutParams ?: return
+        val density = resources.displayMetrics.density
+        val handleHeight = (triggerConfig.heightDp * density).toInt()
+        val handleWidth = ((triggerConfig.barWidthDp + 18) * density)
+            .toInt()
+            .coerceAtLeast((24 * density).toInt())
+
+        lp.width = handleWidth
+        lp.height = handleHeight
         view.setEdge(triggerConfig.edge)
+        view.setAppearance(triggerConfig.alpha, triggerConfig.barWidthDp)
         lp.gravity = if (triggerConfig.edge == TriggerEdge.RIGHT) {
             Gravity.TOP or Gravity.END
         } else {
@@ -312,7 +342,39 @@ class OverlayHostService : Service(), OverlayHostContext {
         if (view.isAttachedToWindow) {
             windowManager.updateViewLayout(view, lp)
         }
+        updateTriggerHandleVisibility(orientation)
         panelView?.updateDockEdge(triggerConfig.edge)
+    }
+
+    private fun updateTriggerHandleVisibility(orientation: Int = resources.configuration.orientation) {
+        val view = triggerHandleView ?: return
+        val isLandscape = orientation == Configuration.ORIENTATION_LANDSCAPE
+        when {
+            triggerConfig.hideInLandscape && isLandscape && !isPanelShowing -> {
+                view.alpha = 0f
+                view.visibility = View.GONE
+            }
+            isPanelShowing -> {
+                // Keep VISIBLE during active panel/slide so an ongoing touch stream on the handle is not cancelled.
+                view.alpha = 0f
+            }
+            else -> {
+                view.visibility = View.VISIBLE
+                view.alpha = 1f
+            }
+        }
+    }
+
+    private fun reloadModulesInternal() {
+        if (isPanelShowing) {
+            panelView?.onPanelHidden()
+            removePanel()
+        }
+        panelView?.destroyModules()
+        panelView = null
+        modules = loadModules()
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.notify(NOTIFICATION_ID, buildNotification())
     }
 
     private fun showPanel(moduleId: String) {
@@ -342,7 +404,7 @@ class OverlayHostService : Service(), OverlayHostContext {
         if (!isPanelShowing) {
             windowManager.addView(panel, panelLayoutParams)
             isPanelShowing = true
-            triggerHandleView?.alpha = 0f
+            updateTriggerHandleVisibility()
         }
         panel.selectModule(moduleId)
     }
@@ -353,7 +415,7 @@ class OverlayHostService : Service(), OverlayHostContext {
             runCatching { windowManager.removeViewImmediate(view) }
         }
         isPanelShowing = false
-        triggerHandleView?.alpha = 1f
+        updateTriggerHandleVisibility()
     }
 
     private fun removeTriggerHandle() {
@@ -375,6 +437,7 @@ class OverlayHostService : Service(), OverlayHostContext {
         const val ACTION_OPEN_PANEL = "com.ouo.launcher.action.OPEN_PANEL"
         const val ACTION_TOGGLE_PANEL = "com.ouo.launcher.action.TOGGLE_PANEL"
         const val ACTION_UPDATE_TRIGGER = "com.ouo.launcher.action.UPDATE_TRIGGER"
+        const val ACTION_RELOAD_MODULES = "com.ouo.launcher.action.RELOAD_MODULES"
         const val EXTRA_MODULE_ID = "extra_module_id"
 
         private const val CHANNEL_ID = "floating_launcher_host"
@@ -411,6 +474,14 @@ class OverlayHostService : Service(), OverlayHostContext {
             if (!isRunning) return
             val intent = Intent(context, OverlayHostService::class.java).apply {
                 action = ACTION_UPDATE_TRIGGER
+            }
+            context.startForegroundService(intent)
+        }
+
+        fun reloadModules(context: Context) {
+            if (!isRunning) return
+            val intent = Intent(context, OverlayHostService::class.java).apply {
+                action = ACTION_RELOAD_MODULES
             }
             context.startForegroundService(intent)
         }

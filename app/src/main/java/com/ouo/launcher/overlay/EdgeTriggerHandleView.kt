@@ -55,6 +55,8 @@ class EdgeTriggerHandleView(
 
     private var mode = Mode.IDLE
     private var isPressedState = false
+    private var handleAlpha = 0.78f
+    private var barWidthDp = 8
     private var downRawX = 0f
     private var downRawY = 0f
 
@@ -76,6 +78,13 @@ class EdgeTriggerHandleView(
         invalidate()
     }
 
+    fun setAppearance(alpha: Float, barWidthDp: Int) {
+        handleAlpha = alpha.coerceIn(0.20f, 1.0f)
+        this.barWidthDp = barWidthDp.coerceIn(5, 16)
+        refreshPaintColors()
+        invalidate()
+    }
+
     fun applyTheme(newColors: MonetColors) {
         colors = newColors
         refreshPaintColors()
@@ -83,19 +92,21 @@ class EdgeTriggerHandleView(
     }
 
     private fun refreshPaintColors() {
+        val isActive = mode == Mode.REPOSITION || isPressedState
         pillPaint.color = when {
             mode == Mode.REPOSITION -> MonetTheme.withAlpha(colors.secondary, 235)
             isPressedState -> MonetTheme.withAlpha(colors.primary, 240)
-            else -> MonetTheme.withAlpha(colors.primary, 195)
+            else -> MonetTheme.withAlpha(colors.primary, (255f * handleAlpha).toInt())
         }
-        indicatorPaint.color = MonetTheme.withAlpha(colors.onPrimary, 235)
+        val indicatorAlpha = if (isActive) 235 else (235f * handleAlpha).toInt()
+        indicatorPaint.color = MonetTheme.withAlpha(colors.onPrimary, indicatorAlpha)
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
         val h = height.toFloat()
-        val barWidth = 8f * density
+        val barWidth = barWidthDp * density
         val radius = barWidth / 2f
         val topMargin = 10f * density
         val bottomMargin = 10f * density

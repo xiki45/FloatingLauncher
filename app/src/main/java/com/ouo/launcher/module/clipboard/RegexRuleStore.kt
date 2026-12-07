@@ -26,28 +26,14 @@ class RegexRuleStore(context: Context) {
     fun loadAll(): List<CustomRegexRule> {
         val raw = prefs.getString(KEY_RULES, null) ?: return emptyList()
         return runCatching {
-            val array = JSONArray(raw)
-            buildList {
-                for (i in 0 until array.length()) {
-                    val obj = array.optJSONObject(i) ?: continue
-                    val title = obj.optString("title").trim()
-                    val pattern = obj.optString("pattern")
-                    if (title.isEmpty() || pattern.isEmpty()) continue
-                    add(
-                        CustomRegexRule(
-                            id = obj.optString("id").ifEmpty { UUID.randomUUID().toString() },
-                            title = title,
-                            pattern = pattern,
-                            replacement = obj.optString("replacement", ""),
-                            isExtract = obj.optBoolean("isExtract", false),
-                            ignoreCase = obj.optBoolean("ignoreCase", false),
-                            multiline = obj.optBoolean("multiline", false),
-                            dotAll = obj.optBoolean("dotAll", false)
-                        )
-                    )
-                }
-            }
+            parseJsonArray(JSONArray(raw))
         }.getOrDefault(emptyList())
+    }
+
+    fun toJsonArray(): JSONArray = serializeRules(loadAll())
+
+    fun importJsonArray(array: JSONArray) {
+        saveAll(parseJsonArray(array))
     }
 
     fun add(
@@ -82,7 +68,30 @@ class RegexRuleStore(context: Context) {
         return true
     }
 
-    private fun saveAll(rules: List<CustomRegexRule>) {
+    private fun parseJsonArray(array: JSONArray): List<CustomRegexRule> {
+        return buildList {
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val title = obj.optString("title").trim()
+                val pattern = obj.optString("pattern")
+                if (title.isEmpty() || pattern.isEmpty()) continue
+                add(
+                    CustomRegexRule(
+                        id = obj.optString("id").ifEmpty { UUID.randomUUID().toString() },
+                        title = title,
+                        pattern = pattern,
+                        replacement = obj.optString("replacement", ""),
+                        isExtract = obj.optBoolean("isExtract", false),
+                        ignoreCase = obj.optBoolean("ignoreCase", false),
+                        multiline = obj.optBoolean("multiline", false),
+                        dotAll = obj.optBoolean("dotAll", false)
+                    )
+                )
+            }
+        }
+    }
+
+    private fun serializeRules(rules: List<CustomRegexRule>): JSONArray {
         val array = JSONArray()
         rules.forEach { rule ->
             array.put(
@@ -98,7 +107,11 @@ class RegexRuleStore(context: Context) {
                 }
             )
         }
-        prefs.edit().putString(KEY_RULES, array.toString()).apply()
+        return array
+    }
+
+    private fun saveAll(rules: List<CustomRegexRule>) {
+        prefs.edit().putString(KEY_RULES, serializeRules(rules).toString()).apply()
     }
 
     companion object {

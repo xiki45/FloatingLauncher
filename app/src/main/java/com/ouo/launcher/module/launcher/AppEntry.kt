@@ -8,7 +8,11 @@ data class AppEntry(
     val label: String,
     val initial: String,
     val sortKey: String,
-    val icon: Drawable
+    val icon: Drawable,
+    val originalLabel: String = label,
+    val isPinned: Boolean = false,
+    val isFrequent: Boolean = false,
+    val launchCount: Int = 0
 )
 
 data class AppSection(

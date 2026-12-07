@@ -13,7 +13,7 @@ import com.ouo.launcher.theme.MonetTheme
 class AlphabetRailView(context: Context) : View(context) {
 
     private val density = resources.displayMetrics.density
-    private val letters = InitialLetterResolver.LETTERS
+    private var letters: List<String> = InitialLetterResolver.LETTERS
     private var availableLetters: Set<String> = emptySet()
     private var activeLetter: String? = null
     private var colors: MonetColors = MonetTheme.resolve(context)
@@ -33,8 +33,15 @@ class AlphabetRailView(context: Context) : View(context) {
         invalidate()
     }
 
+    fun getLetters(): List<String> = letters
+
     fun setAvailableLetters(lettersSet: Set<String>) {
         availableLetters = lettersSet
+        letters = if (STAR_SECTION in lettersSet) {
+            listOf(STAR_SECTION) + InitialLetterResolver.LETTERS
+        } else {
+            InitialLetterResolver.LETTERS
+        }
         invalidate()
     }
 
@@ -84,5 +91,9 @@ class AlphabetRailView(context: Context) : View(context) {
 
             canvas.drawText(letter, cx, cy + textOffsetY, textPaint)
         }
+    }
+
+    companion object {
+        const val STAR_SECTION = "★"
     }
 }

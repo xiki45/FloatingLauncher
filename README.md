@@ -5,18 +5,22 @@
 ## 核心特性
 
 - **悬浮窗常驻基座**
-  - 基于 `FOREGROUND_SERVICE_SPECIAL_USE` 与 `TYPE_APPLICATION_OVERLAY` 保持前台常驻，面板采用紧凑侧边抽屉布局。
-  - 通过 `OverlayModule` + `ModuleRegistry` 解耦模块，后续新增工具只需实现接口并注册即可挂载到顶部 Tab。
+  - 基于 `FOREGROUND_SERVICE_SPECIAL_USE` 与 `TYPE_APPLICATION_OVERLAY` 保持前台常驻，面板采用紧凑侧边抽屉布局与可横向滚动 Tab 栏。
+  - 通过 `OverlayModule` + `ModuleRegistry` + `ModuleConfig` 解耦模块，支持首页自由开关与调整 Tab 排序并热重载。
 - **首字母分类应用启动器**
-  - 使用 Android 内置 ICU `Transliterator`（`Han-Latin; Latin-ASCII`）对中英文应用名提取首字母，按 `A–Z` 与 `#` 分组并组内排序。
-  - 支持在右侧字母索引条滑动快速定位分组（未选定具体应用松手即关闭面板），滑到或点选分组内具体应用松手后立即启动。
+  - 使用 Android 内置 ICU `Transliterator`（`Han-Latin; Latin-ASCII`）对中英文应用名及自定义别名提取首字母，按 `★`、`A–Z` 与 `#` 分组并组内排序。
+  - 顶部 `★` 分组聚合置顶应用与高频常用 Top 6；支持监听系统应用安装/卸载广播自动刷新列表。
+  - 支持右侧字母索引条滑动快速定位并松手启动，长按列表应用可弹出快捷操作菜单（置顶、设置别名、隐藏、打开应用详情）；首页支持一键恢复隐藏应用。
 - **剪贴板文本处理模块**
   - **正则处理**：支持正则替换（含 `$1`/`$2` 分组）、正则提取、`i/m/s` 标志位、内置常用预设，以及用户自定义正则规则（持久化保存、点击执行、长按删除）。
   - **Base64 编解码**：支持标准与 URL-Safe 编码，解码自动兼容标准/URL-Safe 及缺省 `=` 填充。
   - **URL 编解码**：UTF-8 编码与解码，支持“复用结果”链式处理并一键写回剪贴板。
-- **多种触发方式**
-  - 屏幕边缘悬浮条：按住滑动直达应用、轻点展开面板、长按上下拖动调整位置；首页支持切换左/右边缘与滑块调节上下位置（`15% ~ 85%`）。
-  - 通知栏常驻快捷入口、下拉快捷设置磁贴（Quick Settings Tile）。
+- **快捷方式 / URL Scheme 面板**
+  - 支持 `URL Scheme`、常用网页与 `Intent URI` 三类快捷动作，内置微信/支付宝扫一扫、付款码、乘车码、系统设置等预设，支持面板内新增、编辑、删除与一键重置。
+- **触发条外观、开机自启与配置备份**
+  - 屏幕边缘悬浮条支持按住滑动直达应用、轻点展开面板、长按上下拖动调整位置；首页支持左/右边缘、上下位置（`15% ~ 85%`）、透明度（`20% ~ 100%`）、高度（`64dp ~ 180dp`）、粗细（`5dp ~ 16dp`）与横屏自动隐藏防误触。
+  - 支持 `BOOT_COMPLETED` 开机自动启动悬浮服务、通知栏常驻快捷入口、下拉快捷设置磁贴（Quick Settings Tile）。
+  - 支持通过系统文件选择器或剪贴板一键导出/导入全量 JSON 配置（触发条、模块排序、正则规则、应用置顶/隐藏/别名、快捷方式）。
 - **Material You 莫奈动态取色**
   - 基于 Jetpack Compose Material 3：Android 12+ 通过 `dynamicLightColorScheme` / `dynamicDarkColorScheme` 跟随壁纸动态取色并支持深浅色模式自动切换；Android 12 以下回退到静态 `LightColors` / `DarkColors`。
 
@@ -24,22 +28,26 @@
 
 ```text
 app/src/main/java/com/ouo/launcher/
-├── MainActivity.kt                  # 权限引导、服务开关、触发条左右侧与上下位置设置
+├── MainActivity.kt                  # 权限引导、服务开关、触发条外观、模块管理、隐藏应用与配置备份
 ├── core/
 │   ├── OverlayModule.kt             # 悬浮窗模块扩展接口与宿主回调
-│   ├── ModuleRegistry.kt            # 模块注册表
-│   └── TriggerConfig.kt             # 触发条位置持久化配置
+│   ├── ModuleRegistry.kt            # 模块注册表与动态实例化
+│   ├── ModuleConfig.kt              # 模块启用状态与排序持久化配置
+│   ├── TriggerConfig.kt             # 触发条位置/外观/横屏隐藏/开机自启持久化配置
+│   └── ConfigBackupManager.kt       # 全量配置 JSON 导出与导入
 ├── overlay/
 │   ├── OverlayHostService.kt        # 前台常驻悬浮窗宿主服务
 │   ├── EdgeTriggerHandleView.kt     # 边缘悬浮触发条
-│   └── OverlayPanelView.kt          # 紧凑悬浮面板容器与 Tab 栏
+│   └── OverlayPanelView.kt          # 紧凑悬浮面板容器与可滚动 Tab 栏
 ├── module/
-│   ├── launcher/                    # 首字母应用启动器模块
-│   └── clipboard/                   # 剪贴板文本处理与自定义正则规则存储
+│   ├── launcher/                    # 首字母应用启动器、置顶/常用、隐藏/别名与安装监听
+│   ├── clipboard/                   # 剪贴板文本处理与自定义正则规则存储
+│   └── quickactions/                # 快捷方式 / URL Scheme / Intent URI 面板与存储
 ├── theme/
 │   └── MonetTheme.kt                # Jetpack Compose Material 3 莫奈动态主题
 └── trigger/
-    └── LauncherTileService.kt       # 快捷设置磁贴入口
+    ├── LauncherTileService.kt       # 快捷设置磁贴入口
+    └── BootCompletedReceiver.kt     # 开机自启广播接收器
 ```
 
 ## 环境与构建

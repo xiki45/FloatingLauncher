@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.ouo.launcher.core.OverlayHostContext
@@ -62,6 +63,7 @@ class OverlayPanelView(
         modules.forEach { module ->
             val tab = TextView(context).apply {
                 text = module.title
+                maxLines = 1
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setPadding(dp(12), dp(6), dp(12), dp(6))
                 setOnClickListener { selectModule(module.id) }
@@ -76,6 +78,19 @@ class OverlayPanelView(
             tabViews[module.id] = tab
         }
 
+        val tabsScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(
+                tabsRow,
+                LayoutParams(
+                    LayoutParams.WRAP_CONTENT,
+                    LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
         closeBtn = TextView(context).apply {
             text = "×"
             gravity = Gravity.CENTER
@@ -85,8 +100,10 @@ class OverlayPanelView(
         }
 
         header.addView(
-            tabsRow,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            tabsScroll,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(6)
+            }
         )
         header.addView(closeBtn)
 
