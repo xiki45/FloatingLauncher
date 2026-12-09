@@ -62,6 +62,13 @@ class TriggerConfig(context: Context) {
             prefs.edit().putBoolean(KEY_AUTO_START_ON_BOOT, value).apply()
         }
 
+    /** Tracks whether the user last left the overlay service running (used to auto-restore after app updates). */
+    var serviceActive: Boolean
+        get() = prefs.getBoolean(KEY_SERVICE_ACTIVE, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SERVICE_ACTIVE, value).apply()
+        }
+
     fun toJsonObject(): JSONObject = JSONObject().apply {
         put(KEY_EDGE, edge.name)
         put(KEY_VERTICAL_RATIO, verticalRatio.toDouble())
@@ -108,6 +115,7 @@ class TriggerConfig(context: Context) {
         private const val KEY_BAR_WIDTH_DP = "bar_width_dp"
         private const val KEY_HIDE_IN_LANDSCAPE = "hide_in_landscape"
         private const val KEY_AUTO_START_ON_BOOT = "auto_start_on_boot"
+        private const val KEY_SERVICE_ACTIVE = "service_active"
 
         const val DEFAULT_VERTICAL_RATIO = 0.52f
         const val MIN_ALPHA = 0.20f

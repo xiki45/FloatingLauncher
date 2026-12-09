@@ -1,6 +1,8 @@
 package com.ouo.launcher.module.clipboard
 
+import android.annotation.SuppressLint
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.ColorStateList
@@ -8,6 +10,7 @@ import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.CheckBox
 import android.widget.EditText
@@ -28,7 +31,7 @@ import java.util.regex.Pattern
 class ClipboardToolModule : OverlayModule {
 
     override val id: String = ModuleRegistry.MODULE_CLIPBOARD
-    override val title: String = "剪贴板工具"
+    override val title: String = "文本处理"
     override val requiresFocus: Boolean = true
 
     private enum class Mode {
@@ -98,7 +101,7 @@ class ClipboardToolModule : OverlayModule {
 
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(14))
+            setPadding(dp(10), dp(8), dp(10), dp(18))
         }
 
         // Top clipboard quick actions
@@ -561,6 +564,7 @@ class ClipboardToolModule : OverlayModule {
         when (result) {
             is TransformResult.Success -> {
                 outputEdit?.setText(result.output)
+                outputEdit?.scrollTo(0, 0)
                 showStatus(result.summary, isError = false)
             }
 
@@ -572,17 +576,51 @@ class ClipboardToolModule : OverlayModule {
 
     private fun readClipboard(silent: Boolean) {
         val cm = clipboardManager ?: return
+        if (!cm.hasPrimaryClip()) {
+            if (!silent) showStatus("剪贴板为空或当前未获得读取焦点", isError = true)
+            return
+        }
+        val desc = cm.primaryClipDescription
+        val hasTextMime = desc != null && (
+            desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) ||
+                desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)
+            )
+        val hasImageMime = desc != null && (0 until desc.mimeTypeCount).any {
+            desc.getMimeType(it).startsWith("image/", ignoreCase = true)
+        }
+        // Skip image-only clipboard entries before accessing primaryClip to avoid cross-app URI reads.
+        if (hasImageMime && !hasTextMime) {
+            if (!silent) {
+                inputEdit?.setText("")
+                inputEdit?.scrollTo(0, 0)
+                showStatus("剪贴板为图片内容，已略过（读取结果为空）", isError = false)
+            }
+            return
+        }
+
         val clip = cm.primaryClip
         if (clip == null || clip.itemCount == 0) {
             if (!silent) showStatus("剪贴板为空或当前未获得读取焦点", isError = true)
             return
         }
-        val text = clip.getItemAt(0)?.coerceToText(host?.appContext)?.toString().orEmpty()
+        val item = clip.getItemAt(0)
+        // Read in-memory text only; never call coerceToText(context) which opens external ContentProviders for URIs.
+        val text = item?.text?.toString().orEmpty()
         if (text.isEmpty()) {
-            if (!silent) showStatus("剪贴板中没有文本内容", isError = true)
+            if (!silent) {
+                inputEdit?.setText("")
+                inputEdit?.scrollTo(0, 0)
+                val msg = if (item?.uri != null || hasImageMime) {
+                    "剪贴板为图片或非文本内容，已略过（读取结果为空）"
+                } else {
+                    "剪贴板中没有文本内容"
+                }
+                showStatus(msg, isError = item?.uri == null && !hasImageMime)
+            }
             return
         }
         inputEdit?.setText(text)
+        inputEdit?.scrollTo(0, 0)
         showStatus("已读取剪贴板（${text.length} 字符）", isError = false)
     }
 
@@ -604,6 +642,7 @@ class ClipboardToolModule : OverlayModule {
             return
         }
         inputEdit?.setText(out)
+        inputEdit?.scrollTo(0, 0)
         showStatus("已将处理结果送入输入框，可继续链式处理", isError = false)
     }
 
@@ -630,15 +669,34 @@ class ClipboardToolModule : OverlayModule {
         }.also { editTexts.add(it) }
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun createMultiLineEditText(context: Context, hint: String, minLines: Int): EditText {
         return EditText(context).apply {
             this.hint = hint
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             this.minLines = minLines
-            maxLines = 4
+            maxLines = 5
             gravity = Gravity.TOP or Gravity.START
+            isVerticalScrollBarEnabled = true
+            scrollBarStyle = View.SCROLLBARS_INSIDE_INSET
+            overScrollMode = View.OVER_SCROLL_ALWAYS
             setPadding(dp(9), dp(7), dp(9), dp(7))
+            setOnTouchListener { v, event ->
+                val canScroll = v.canScrollVertically(1) || v.canScrollVertically(-1)
+                if (canScroll) {
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            v.parent?.requestDisallowInterceptTouchEvent(false)
+                        }
+                    }
+                }
+                false
+            }
         }.also { editTexts.add(it) }
     }
 

@@ -63,6 +63,7 @@ class OverlayHostService : Service(), OverlayHostContext {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                triggerConfig.serviceActive = false
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -236,11 +237,12 @@ class OverlayHostService : Service(), OverlayHostContext {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(togglePending)
             .addAction(0, "应用启动", togglePending)
-            .addAction(0, "剪贴板工具", clipboardPending)
+            .addAction(0, "文本处理", clipboardPending)
             .build()
     }
 
     private fun ensureTriggerHandle() {
+        triggerConfig.serviceActive = true
         if (triggerHandleView != null) {
             updateTriggerHandlePosition()
             return

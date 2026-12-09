@@ -4,4 +4,6 @@
     <string name="notification_channel_name">悬浮启动器常驻服务</string>
     <string name="notification_title">悬浮启动器运行中</string>
     <string name="notification_text">点击呼出悬浮面板，或在屏幕边缘滑动启动应用</string>
+    <string name="accessibility_service_label">悬浮启动器（自动拉起）</string>
+    <string name="accessibility_service_description">仅用于在系统启动、覆盖安装或后台回收后自动拉起悬浮窗服务，不读取任何屏幕内容或监听应用事件。</string>
 </resources>

@@ -6,6 +6,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -47,6 +48,8 @@ class OverlayPanelView(
             orientation = LinearLayout.VERTICAL
             elevation = 16f * density
             isClickable = true
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            clipToOutline = true
         }
 
         val header = LinearLayout(context).apply {

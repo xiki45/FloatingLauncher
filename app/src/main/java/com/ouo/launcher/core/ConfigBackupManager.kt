@@ -4,6 +4,7 @@ import android.content.Context
 import com.ouo.launcher.module.clipboard.RegexRuleStore
 import com.ouo.launcher.module.launcher.AppLauncherPrefs
 import com.ouo.launcher.module.quickactions.QuickActionStore
+import com.ouo.launcher.module.snippets.SnippetStore
 import org.json.JSONObject
 
 /**
@@ -19,6 +20,7 @@ object ConfigBackupManager {
     private const val KEY_REGEX_RULES = "regexRules"
     private const val KEY_APP_LAUNCHER = "appLauncher"
     private const val KEY_QUICK_ACTIONS = "quickActions"
+    private const val KEY_SNIPPETS = "snippets"
 
     fun exportToJson(context: Context): String {
         val root = JSONObject().apply {
@@ -28,6 +30,7 @@ object ConfigBackupManager {
             put(KEY_REGEX_RULES, RegexRuleStore(context).toJsonArray())
             put(KEY_APP_LAUNCHER, AppLauncherPrefs(context).toJsonObject())
             put(KEY_QUICK_ACTIONS, QuickActionStore(context).toJsonArray())
+            put(KEY_SNIPPETS, SnippetStore(context).toJsonObject())
         }
         return root.toString(2)
     }
@@ -56,6 +59,10 @@ object ConfigBackupManager {
             root.optJSONArray(KEY_QUICK_ACTIONS)?.let { section ->
                 QuickActionStore(context).importJsonArray(section)
                 importedSections.add("快捷方式")
+            }
+            root.optJSONObject(KEY_SNIPPETS)?.let { section ->
+                SnippetStore(context).importJsonObject(section)
+                importedSections.add("常用短语")
             }
 
             if (importedSections.isEmpty()) {

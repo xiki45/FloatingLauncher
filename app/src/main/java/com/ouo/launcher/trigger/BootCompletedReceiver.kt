@@ -8,12 +8,19 @@ import com.ouo.launcher.core.TriggerConfig
 import com.ouo.launcher.overlay.OverlayHostService
 
 /**
- * Starts [OverlayHostService] on boot when boot auto-start is enabled and overlay permission is granted.
+ * Restores [OverlayHostService] on device boot (when enabled) and automatically after
+ * the app is updated / reinstalled if the overlay service was active.
  */
 class BootCompletedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
-        if (TriggerConfig(context).autoStartOnBoot && Settings.canDrawOverlays(context)) {
+        val action = intent?.action ?: return
+        val config = TriggerConfig(context)
+        val shouldStart = when (action) {
+            Intent.ACTION_BOOT_COMPLETED -> config.autoStartOnBoot
+            Intent.ACTION_MY_PACKAGE_REPLACED -> config.serviceActive || config.autoStartOnBoot
+            else -> false
+        }
+        if (shouldStart && Settings.canDrawOverlays(context)) {
             runCatching { OverlayHostService.start(context) }
         }
     }

@@ -154,6 +154,7 @@ class ModuleConfig(context: Context) {
         val DEFAULT_ORDER: List<String> = listOf(
             "app_launcher",
             "clipboard_tool",
+            "snippets",
             "quick_actions"
         )
     }

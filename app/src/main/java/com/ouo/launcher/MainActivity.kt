@@ -2,6 +2,7 @@ package com.ouo.launcher
 
 import android.Manifest
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -38,6 +39,7 @@ import com.ouo.launcher.module.launcher.AppRepository
 import com.ouo.launcher.overlay.OverlayHostService
 import com.ouo.launcher.theme.MonetColors
 import com.ouo.launcher.theme.MonetTheme
+import com.ouo.launcher.trigger.OverlayAccessibilityService
 import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
@@ -62,6 +64,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var overlayStatusText: TextView
     private lateinit var serviceStatusText: TextView
+    private lateinit var accessibilityStatusText: TextView
     private lateinit var edgeToggleBtn: TextView
     private lateinit var verticalPosSlider: SliderBinding
     private lateinit var alphaSlider: SliderBinding
@@ -133,7 +136,7 @@ class MainActivity : AppCompatActivity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
         }
         val subtitle = TextView(this).apply {
-            text = "首字母滑动启动 · 剪贴板工具 · 快捷方式"
+            text = "首字母滑动启动 · 文本处理 · 常用文本 · 快捷方式"
             setTextColor(colors.onSurfaceVariant)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         }
@@ -148,8 +151,12 @@ class MainActivity : AppCompatActivity() {
         serviceStatusText = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         }
+        accessibilityStatusText = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        }
         statusCard.addView(overlayStatusText, matchWrap(bottom = dp(6)))
-        statusCard.addView(serviceStatusText, matchWrap())
+        statusCard.addView(serviceStatusText, matchWrap(bottom = dp(6)))
+        statusCard.addView(accessibilityStatusText, matchWrap())
         root.addView(statusCard, matchWrap(bottom = dp(16)))
 
         // Permissions & Service controls
@@ -183,6 +190,17 @@ class MainActivity : AppCompatActivity() {
 
         root.addView(
             createButton(
+                "3. 开启无障碍自动拉起（可选 · 适配无障碍管理器）",
+                colors.secondaryContainer,
+                colors.onSecondaryContainer
+            ) {
+                openAccessibilitySettings()
+            },
+            matchWrap(bottom = dp(10))
+        )
+
+        root.addView(
+            createButton(
                 "停止悬浮窗服务",
                 colors.errorContainer,
                 colors.onErrorContainer
@@ -193,21 +211,29 @@ class MainActivity : AppCompatActivity() {
             matchWrap(bottom = dp(16))
         )
 
-        // Quick launch buttons (3 modules)
-        val quickRow = createButtonRow(
+        // Quick launch buttons (4 modules, 2x2 grid)
+        val quickRow1 = createButtonRow(
             listOf(
                 ButtonSpec("应用启动", colors.surfaceContainerHigh, colors.onSurface) {
                     openOverlayModule(ModuleRegistry.MODULE_APP_LAUNCHER)
                 },
-                ButtonSpec("剪贴板", colors.surfaceContainerHigh, colors.onSurface) {
+                ButtonSpec("文本处理", colors.surfaceContainerHigh, colors.onSurface) {
                     openOverlayModule(ModuleRegistry.MODULE_CLIPBOARD)
+                }
+            )
+        )
+        val quickRow2 = createButtonRow(
+            listOf(
+                ButtonSpec("常用文本", colors.surfaceContainerHigh, colors.onSurface) {
+                    openOverlayModule(ModuleRegistry.MODULE_SNIPPETS)
                 },
                 ButtonSpec("快捷方式", colors.surfaceContainerHigh, colors.onSurface) {
                     openOverlayModule(ModuleRegistry.MODULE_QUICK_ACTIONS)
                 }
             )
         )
-        root.addView(quickRow, matchWrap(bottom = dp(16)))
+        root.addView(quickRow1, matchWrap(bottom = dp(8)))
+        root.addView(quickRow2, matchWrap(bottom = dp(16)))
 
         // Trigger settings card (3-2)
         root.addView(buildTriggerSettingsCard(), matchWrap(bottom = dp(16)))
@@ -244,7 +270,7 @@ class MainActivity : AppCompatActivity() {
 
         val triggerDesc = TextView(this).apply {
             text = "• 屏幕边缘悬浮条：按住并滑动直接选字母/应用，松手打开；轻点展开面板；长按上下拖动调整位置。\n" +
-                "• 通知栏常驻入口：点击直接呼出启动器或剪贴板工具。\n" +
+                "• 通知栏常驻入口：点击直接呼出启动器或文本处理。\n" +
                 "• 下拉快捷开关（Quick Settings Tile）：添加“悬浮启动器”磁贴随时呼出。"
             setTextColor(colors.onSurfaceVariant)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -613,14 +639,30 @@ class MainActivity : AppCompatActivity() {
 
     private fun importBackupFromClipboard() {
         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        if (!clipboard.hasPrimaryClip()) {
+            showToast("剪贴板为空")
+            return
+        }
+        val desc = clipboard.primaryClipDescription
+        val hasTextMime = desc != null && (
+            desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) ||
+                desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)
+            )
+        val hasImageMime = desc != null && (0 until desc.mimeTypeCount).any {
+            desc.getMimeType(it).startsWith("image/", ignoreCase = true)
+        }
+        if (hasImageMime && !hasTextMime) {
+            showToast("剪贴板为图片内容，无法导入")
+            return
+        }
         val clip = clipboard.primaryClip
         val rawText = if (clip != null && clip.itemCount > 0) {
-            clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+            clip.getItemAt(0)?.text?.toString().orEmpty()
         } else {
             ""
         }
         if (rawText.isBlank()) {
-            showToast("剪贴板为空")
+            showToast("剪贴板中没有文本内容")
             return
         }
         onConfigImported(ConfigBackupManager.importFromJson(this, rawText))
@@ -672,6 +714,14 @@ class MainActivity : AppCompatActivity() {
             "悬浮服务状态：未启动"
         }
         serviceStatusText.setTextColor(if (running) colors.primary else colors.onSurfaceVariant)
+
+        val a11yEnabled = OverlayAccessibilityService.isEnabledInSettings(this)
+        accessibilityStatusText.text = if (a11yEnabled) {
+            "无障碍自动拉起：已启用（覆盖安装/重启后可自动恢复）"
+        } else {
+            "无障碍自动拉起：未启用（可选，仅用于自动拉起悬浮窗）"
+        }
+        accessibilityStatusText.setTextColor(if (a11yEnabled) colors.secondary else colors.onSurfaceVariant)
 
         val sideLabel = if (triggerConfig.edge == TriggerEdge.RIGHT) "右侧边缘" else "左侧边缘"
         edgeToggleBtn.text = "切换悬浮触发条位置（当前：$sideLabel）"
@@ -725,6 +775,14 @@ class MainActivity : AppCompatActivity() {
             Uri.parse("package:$packageName")
         )
         startActivity(intent)
+    }
+
+    private fun openAccessibilitySettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }.onFailure {
+            showToast("无法打开系统无障碍设置")
+        }
     }
 
     private fun ensureNotificationPermission() {
