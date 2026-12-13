@@ -5,13 +5,19 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.HorizontalScrollView
@@ -23,6 +29,7 @@ import com.ouo.launcher.core.OverlayHostContext
 import com.ouo.launcher.core.OverlayModule
 import com.ouo.launcher.theme.MonetColors
 import com.ouo.launcher.theme.MonetTheme
+import java.util.concurrent.Executors
 import java.util.regex.Pattern
 
 /**
@@ -34,8 +41,12 @@ class ClipboardToolModule : OverlayModule {
     override val title: String = "文本处理"
     override val requiresFocus: Boolean = true
 
-    private enum class Mode {
-        REGEX, BASE64, URL
+    private enum class Mode(val label: String) {
+        PIPELINE("流程"),
+        REGEX("正则"),
+        HTTP("HTTP"),
+        BASE64("Base64"),
+        URL("URL")
     }
 
     private enum class ButtonRole {
@@ -46,16 +57,29 @@ class ClipboardToolModule : OverlayModule {
     private var appContextRef: Context? = null
     private var clipboardManager: ClipboardManager? = null
     private var ruleStore: RegexRuleStore? = null
+    private var pipelineStore: TextPipelineStore? = null
+
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile
+    private var isRunningAsync = false
 
     private var inputEdit: EditText? = null
     private var outputEdit: EditText? = null
     private var statusText: TextView? = null
     private var lastStatusIsError: Boolean = false
 
+    private var pipelineSection: View? = null
     private var regexSection: View? = null
+    private var httpSection: View? = null
     private var base64Section: View? = null
     private var urlSection: View? = null
     private val modeChips = LinkedHashMap<Mode, TextView>()
+
+    private var pipelineListContainer: LinearLayout? = null
+    private var httpUrlEdit: EditText? = null
+    private var httpHeadersEdit: EditText? = null
+    private var httpBodyEdit: EditText? = null
 
     private var presetsRowView: LinearLayout? = null
     private var addRuleForm: LinearLayout? = null
@@ -76,7 +100,7 @@ class ClipboardToolModule : OverlayModule {
     private val checkBoxes = mutableListOf<CheckBox>()
     private val themedButtons = mutableListOf<Pair<TextView, ButtonRole>>()
 
-    private var currentMode = Mode.REGEX
+    private var currentMode = Mode.PIPELINE
     private var density = 1f
     private var colors: MonetColors? = null
 
@@ -85,6 +109,7 @@ class ClipboardToolModule : OverlayModule {
         this.appContextRef = context
         this.clipboardManager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         this.ruleStore = RegexRuleStore(context)
+        this.pipelineStore = TextPipelineStore(context)
         this.density = context.resources.displayMetrics.density
         val palette = MonetTheme.resolve(context).also { colors = it }
 
@@ -141,31 +166,52 @@ class ClipboardToolModule : OverlayModule {
         inputEdit = input
         container.addView(input, matchWrapLp(bottom = dp(8)))
 
-        // Mode switcher tabs: Regex | Base64 | URL
+        // Mode switcher tabs: Pipeline | Regex | HTTP | Base64 | URL
+        val modeScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+        }
         val modeRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        listOf(
-            Mode.REGEX to "正则处理",
-            Mode.BASE64 to "Base64",
-            Mode.URL to "URL"
-        ).forEachIndexed { idx, (mode, label) ->
+        val modes = Mode.entries
+        modes.forEachIndexed { idx, mode ->
             val chip = TextView(context).apply {
-                text = label
+                text = mode.label
                 gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setPadding(dp(8), dp(7), dp(8), dp(7))
+                maxLines = 1
+                isSingleLine = true
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setPadding(dp(9), dp(6), dp(9), dp(6))
                 setOnClickListener { switchMode(mode) }
             }
             modeChips[mode] = chip
-            modeRow.addView(chip, weightLp(1f, marginEnd = if (idx < 2) dp(5) else 0))
+            modeRow.addView(
+                chip,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginEnd = if (idx < modes.lastIndex) dp(4) else 0
+                }
+            )
         }
-        container.addView(modeRow, matchWrapLp(bottom = dp(8)))
+        modeScroll.addView(modeRow)
+        container.addView(modeScroll, matchWrapLp(bottom = dp(8)))
 
         // Mode-specific control sections
+        val pipelineBox = buildPipelineSection(context)
+        pipelineSection = pipelineBox
+        container.addView(pipelineBox, matchWrapLp(bottom = dp(8)))
+
         val regexBox = buildRegexSection(context)
         regexSection = regexBox
         container.addView(regexBox, matchWrapLp(bottom = dp(8)))
+
+        val httpBox = buildHttpSection(context)
+        httpSection = httpBox
+        container.addView(httpBox, matchWrapLp(bottom = dp(8)))
 
         val b64Box = buildBase64Section(context)
         base64Section = b64Box
@@ -183,14 +229,22 @@ class ClipboardToolModule : OverlayModule {
         statusText = status
         container.addView(status, matchWrapLp(bottom = dp(6)))
 
-        // Output box
+        // Output box (selectable/copyable without popping up the soft keyboard)
         container.addView(createLabel(context, "处理结果"), matchWrapLp(bottom = dp(3)))
-        val output = createMultiLineEditText(context, "处理结果将显示在这里...", minLines = 2)
+        val output = createMultiLineEditText(context, "处理结果将显示在这里...", minLines = 2).apply {
+            showSoftInputOnFocus = false
+            setOnFocusChangeListener { v, hasFocus ->
+                if (hasFocus) {
+                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    imm?.hideSoftInputFromWindow(v.windowToken, 0)
+                }
+            }
+        }
         outputEdit = output
         container.addView(output, matchWrapLp(bottom = dp(6)))
 
         scroll.addView(container)
-        switchMode(Mode.REGEX)
+        switchMode(Mode.PIPELINE)
         onThemeChanged(palette)
         return scroll
     }
@@ -236,13 +290,249 @@ class ClipboardToolModule : OverlayModule {
 
         statusText?.setTextColor(if (lastStatusIsError) colors.error else colors.secondary)
         updateModeChipStyles()
-        appContextRef?.let { rebuildPresetsBar(it) }
+        appContextRef?.let {
+            rebuildPresetsBar(it)
+            rebuildPipelineList(it)
+        }
+    }
+
+    override fun onShow() {
+        appContextRef?.let { rebuildPipelineList(it) }
+    }
+
+    override fun onDestroy() {
+        ioExecutor.shutdownNow()
+        mainHandler.removeCallbacksAndMessages(null)
     }
 
     override fun onWindowFocusGained() {
         val currentText = inputEdit?.text?.toString().orEmpty()
         if (currentText.isEmpty()) {
             readClipboard(silent = true)
+        }
+    }
+
+    private fun buildPipelineSection(context: Context): View {
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        sectionBoxes.add(box)
+
+        val headerRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        headerRow.addView(
+            createLabel(context, "点击执行 · 长按删除"),
+            weightLp(1f, marginEnd = dp(6))
+        )
+        val editBtn = createActionButton(context, "编辑流程", ButtonRole.SECONDARY) {
+            host?.dismissPanel()
+            val targetContext = appContextRef ?: context
+            val intent = Intent(targetContext, PipelineEditorActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching {
+                targetContext.startActivity(intent)
+            }.onFailure { err ->
+                showStatus("无法打开流程编辑器：${err.message ?: "未知错误"}", isError = true)
+            }
+        }.apply {
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+        }
+        headerRow.addView(
+            editBtn,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        box.addView(headerRow, matchWrapLp(bottom = dp(6)))
+
+        val listContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        pipelineListContainer = listContainer
+        box.addView(listContainer, matchWrapLp())
+
+        rebuildPipelineList(context)
+        return box
+    }
+
+    private fun rebuildPipelineList(context: Context) {
+        val list = pipelineListContainer ?: return
+        val c = colors ?: MonetTheme.resolve(context)
+        list.removeAllViews()
+
+        val pipelines = pipelineStore?.loadAll().orEmpty()
+        if (pipelines.isEmpty()) {
+            val emptyView = TextView(context).apply {
+                text = "暂无处理流程，点击右上角「编辑流程」新建"
+                setTextColor(c.onSurfaceVariant)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(12), dp(8), dp(12))
+                background = GradientDrawable().apply {
+                    setColor(c.surfaceContainerHigh)
+                    cornerRadius = 10f * density
+                }
+            }
+            list.addView(emptyView, matchWrapLp())
+            return
+        }
+
+        pipelines.forEachIndexed { index, pipeline ->
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(9), dp(7), dp(9), dp(7))
+                background = GradientDrawable().apply {
+                    setColor(c.surfaceContainerHigh)
+                    cornerRadius = 10f * density
+                    setStroke(dp(1), c.outlineVariant)
+                }
+                setOnClickListener {
+                    val input = inputEdit?.text?.toString().orEmpty()
+                    runAsyncTask("正在执行流程：${pipeline.title}...") {
+                        TextPipelineExecutor.execute(input, pipeline)
+                    }
+                }
+                setOnLongClickListener {
+                    if (pipelineStore?.delete(pipeline.id) == true) {
+                        rebuildPipelineList(context)
+                        showStatus("已删除流程：${pipeline.title}", isError = false)
+                        host?.showToast("已删除流程：${pipeline.title}")
+                    }
+                    true
+                }
+            }
+
+            val nameView = TextView(context).apply {
+                text = pipeline.title
+                setTextColor(c.onSurface)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTypeface(null, Typeface.BOLD)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            val stepsPreview = if (pipeline.steps.isEmpty()) {
+                "（无步骤）"
+            } else {
+                pipeline.steps.joinToString(" → ") { it.type.label }
+            }
+            val previewView = TextView(context).apply {
+                text = stepsPreview
+                setTextColor(c.onSurfaceVariant)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            card.addView(nameView, matchWrapLp(bottom = dp(2)))
+            card.addView(previewView, matchWrapLp())
+
+            val bottomMargin = if (index < pipelines.lastIndex) dp(6) else 0
+            list.addView(card, matchWrapLp(bottom = bottomMargin))
+        }
+    }
+
+    private fun buildHttpSection(context: Context): View {
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        sectionBoxes.add(box)
+
+        box.addView(
+            createActionButton(context, "一键展开短链（追重定向）", ButtonRole.PRIMARY) {
+                val input = inputEdit?.text?.toString().orEmpty()
+                runAsyncTask("正在展开短链...") {
+                    HttpTextClient.expandShortUrl(input)
+                }
+            },
+            matchWrapLp(bottom = dp(6))
+        )
+
+        val urlInput = createSingleLineEditText(context, "目标 URL（GET 留空则用上方输入，支持 {{input}}）")
+        httpUrlEdit = urlInput
+        box.addView(urlInput, matchWrapLp(bottom = dp(6)))
+
+        val headersInput = createMultiLineEditText(
+            context,
+            "可选 Header（每行 Key: Value）",
+            minLines = 2,
+            maxLines = 3
+        )
+        httpHeadersEdit = headersInput
+        box.addView(headersInput, matchWrapLp(bottom = dp(6)))
+
+        val bodyInput = createMultiLineEditText(
+            context,
+            "POST Body（支持 {{input}} / {{input_json}}）",
+            minLines = 2,
+            maxLines = 4
+        )
+        httpBodyEdit = bodyInput
+        box.addView(bodyInput, matchWrapLp(bottom = dp(6)))
+
+        val btnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        btnRow.addView(
+            createActionButton(context, "发送 GET", ButtonRole.PRIMARY) {
+                val input = inputEdit?.text?.toString().orEmpty()
+                val urlTemplate = httpUrlEdit?.text?.toString().orEmpty()
+                val rawHeaders = httpHeadersEdit?.text?.toString().orEmpty()
+                runAsyncTask("正在发送 GET 请求...") {
+                    HttpTextClient.httpGet(urlTemplate, input, rawHeaders)
+                }
+            },
+            weightLp(1f, marginEnd = dp(6))
+        )
+        btnRow.addView(
+            createActionButton(context, "发送 POST", ButtonRole.SECONDARY) {
+                val input = inputEdit?.text?.toString().orEmpty()
+                val urlTemplate = httpUrlEdit?.text?.toString().orEmpty()
+                val rawHeaders = httpHeadersEdit?.text?.toString().orEmpty()
+                val bodyTemplate = httpBodyEdit?.text?.toString().orEmpty()
+                runAsyncTask("正在发送 POST 请求...") {
+                    HttpTextClient.httpPost(
+                        urlTemplate,
+                        bodyTemplate,
+                        input,
+                        "application/json; charset=utf-8",
+                        rawHeaders
+                    )
+                }
+            },
+            weightLp(1f)
+        )
+        box.addView(btnRow, matchWrapLp())
+        return box
+    }
+
+    private fun runAsyncTask(loadingMessage: String, block: () -> TransformResult) {
+        if (isRunningAsync) {
+            showStatus("正在执行，请稍候...", isError = false)
+            host?.showToast("正在执行，请稍候...")
+            return
+        }
+        isRunningAsync = true
+        showStatus(loadingMessage, isError = false)
+        try {
+            ioExecutor.execute {
+                val result = try {
+                    block()
+                } catch (t: Throwable) {
+                    TransformResult.Error("执行失败：${t.message ?: "未知错误"}")
+                }
+                mainHandler.post {
+                    isRunningAsync = false
+                    applyResult(result)
+                }
+            }
+        } catch (t: Throwable) {
+            isRunningAsync = false
+            showStatus("无法执行：${t.message ?: "后台服务已停止"}", isError = true)
         }
     }
 
@@ -518,7 +808,9 @@ class ClipboardToolModule : OverlayModule {
 
     private fun switchMode(mode: Mode) {
         currentMode = mode
+        pipelineSection?.visibility = if (mode == Mode.PIPELINE) View.VISIBLE else View.GONE
         regexSection?.visibility = if (mode == Mode.REGEX) View.VISIBLE else View.GONE
+        httpSection?.visibility = if (mode == Mode.HTTP) View.VISIBLE else View.GONE
         base64Section?.visibility = if (mode == Mode.BASE64) View.VISIBLE else View.GONE
         urlSection?.visibility = if (mode == Mode.URL) View.VISIBLE else View.GONE
         updateModeChipStyles()
@@ -670,13 +962,18 @@ class ClipboardToolModule : OverlayModule {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun createMultiLineEditText(context: Context, hint: String, minLines: Int): EditText {
+    private fun createMultiLineEditText(
+        context: Context,
+        hint: String,
+        minLines: Int,
+        maxLines: Int = 5
+    ): EditText {
         return EditText(context).apply {
             this.hint = hint
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             this.minLines = minLines
-            maxLines = 5
+            this.maxLines = maxLines
             gravity = Gravity.TOP or Gravity.START
             isVerticalScrollBarEnabled = true
             scrollBarStyle = View.SCROLLBARS_INSIDE_INSET

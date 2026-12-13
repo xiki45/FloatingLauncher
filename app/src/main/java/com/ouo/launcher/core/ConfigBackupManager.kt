@@ -2,6 +2,7 @@ package com.ouo.launcher.core
 
 import android.content.Context
 import com.ouo.launcher.module.clipboard.RegexRuleStore
+import com.ouo.launcher.module.clipboard.TextPipelineStore
 import com.ouo.launcher.module.launcher.AppLauncherPrefs
 import com.ouo.launcher.module.quickactions.QuickActionStore
 import com.ouo.launcher.module.snippets.SnippetStore
@@ -18,6 +19,7 @@ object ConfigBackupManager {
     private const val KEY_TRIGGER_CONFIG = "triggerConfig"
     private const val KEY_MODULE_CONFIG = "moduleConfig"
     private const val KEY_REGEX_RULES = "regexRules"
+    private const val KEY_TEXT_PIPELINES = "textPipelines"
     private const val KEY_APP_LAUNCHER = "appLauncher"
     private const val KEY_QUICK_ACTIONS = "quickActions"
     private const val KEY_SNIPPETS = "snippets"
@@ -28,6 +30,7 @@ object ConfigBackupManager {
             put(KEY_TRIGGER_CONFIG, TriggerConfig(context).toJsonObject())
             put(KEY_MODULE_CONFIG, ModuleConfig(context).toJsonObject())
             put(KEY_REGEX_RULES, RegexRuleStore(context).toJsonArray())
+            put(KEY_TEXT_PIPELINES, TextPipelineStore(context).toJsonArray())
             put(KEY_APP_LAUNCHER, AppLauncherPrefs(context).toJsonObject())
             put(KEY_QUICK_ACTIONS, QuickActionStore(context).toJsonArray())
             put(KEY_SNIPPETS, SnippetStore(context).toJsonObject())
@@ -51,6 +54,10 @@ object ConfigBackupManager {
             root.optJSONArray(KEY_REGEX_RULES)?.let { section ->
                 RegexRuleStore(context).importJsonArray(section)
                 importedSections.add("正则规则")
+            }
+            root.optJSONArray(KEY_TEXT_PIPELINES)?.let { section ->
+                TextPipelineStore(context).importJsonArray(section)
+                importedSections.add("处理流程")
             }
             root.optJSONObject(KEY_APP_LAUNCHER)?.let { section ->
                 AppLauncherPrefs(context).importJsonObject(section)

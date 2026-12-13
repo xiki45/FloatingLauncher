@@ -34,6 +34,8 @@ import com.ouo.launcher.core.ModuleConfig
 import com.ouo.launcher.core.ModuleRegistry
 import com.ouo.launcher.core.TriggerConfig
 import com.ouo.launcher.core.TriggerEdge
+import com.ouo.launcher.module.clipboard.PipelineEditorActivity
+import com.ouo.launcher.module.clipboard.TextPipelineStore
 import com.ouo.launcher.module.launcher.AppLauncherPrefs
 import com.ouo.launcher.module.launcher.AppRepository
 import com.ouo.launcher.overlay.OverlayHostService
@@ -60,6 +62,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var moduleConfig: ModuleConfig
     private lateinit var appLauncherPrefs: AppLauncherPrefs
     private lateinit var appRepository: AppRepository
+    private lateinit var textPipelineStore: TextPipelineStore
     private lateinit var colors: MonetColors
 
     private lateinit var overlayStatusText: TextView
@@ -73,6 +76,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var hideInLandscapeSwitch: SwitchCompat
     private lateinit var autoStartSwitch: SwitchCompat
     private lateinit var moduleListContainer: LinearLayout
+    private lateinit var pipelineSummaryText: TextView
 
     private var density = 1f
     private var isUpdatingUi = false
@@ -115,6 +119,7 @@ class MainActivity : AppCompatActivity() {
         moduleConfig = ModuleConfig(this)
         appLauncherPrefs = AppLauncherPrefs(this)
         appRepository = AppRepository(this)
+        textPipelineStore = TextPipelineStore(this)
         density = resources.displayMetrics.density
         colors = MonetTheme.resolve(this)
 
@@ -240,6 +245,9 @@ class MainActivity : AppCompatActivity() {
 
         // System & module management card (3-3)
         root.addView(buildModuleManagementCard(), matchWrap(bottom = dp(16)))
+
+        // Text processing pipelines card
+        root.addView(buildPipelineCard(), matchWrap(bottom = dp(16)))
 
         // App launcher management card (2-3)
         root.addView(buildAppLauncherCard(), matchWrap(bottom = dp(16)))
@@ -377,6 +385,30 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
         }
         card.addView(moduleListContainer, matchWrap())
+        return card
+    }
+
+    private fun buildPipelineCard(): LinearLayout {
+        val card = createCard()
+        card.addView(createCardTitle("文本处理流程（Pipeline）"), matchWrap(bottom = dp(6)))
+
+        pipelineSummaryText = TextView(this).apply {
+            setTextColor(colors.onSurfaceVariant)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setLineSpacing(dp(2).toFloat(), 1f)
+        }
+        card.addView(pipelineSummaryText, matchWrap(bottom = dp(12)))
+
+        card.addView(
+            createButton(
+                "管理文本处理流程",
+                colors.secondaryContainer,
+                colors.onSecondaryContainer
+            ) {
+                startActivity(Intent(this, PipelineEditorActivity::class.java))
+            },
+            matchWrap()
+        )
         return card
     }
 
@@ -755,6 +787,9 @@ class MainActivity : AppCompatActivity() {
         } finally {
             isUpdatingUi = false
         }
+
+        val pipelineCount = textPipelineStore.loadAll().size
+        pipelineSummaryText.text = "当前已保存 $pipelineCount 条处理流程，可在悬浮窗“流程”标签中一键执行。"
     }
 
     private fun formatVerticalPosLabel(percent: Int): String =
