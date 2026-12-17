@@ -113,7 +113,8 @@ class MainActivity : AppCompatActivity() {
         val autoStartOnBoot: Boolean = TriggerConfig.DEFAULT_AUTO_START_ON_BOOT,
         val orderedModuleIds: List<String> = emptyList(),
         val enabledModules: Map<String, Boolean> = emptyMap(),
-        val pipelineCount: Int = 0
+        val pipelineCount: Int = 0,
+        val dismissOnRailRelease: Boolean = false
     )
 
     private lateinit var triggerConfig: TriggerConfig
@@ -357,6 +358,11 @@ class MainActivity : AppCompatActivity() {
                 )
 
                 AppLauncherCard(
+                    dismissOnRailRelease = state.dismissOnRailRelease,
+                    onDismissOnRailReleaseChange = { checked ->
+                        appLauncherPrefs.dismissOnRailRelease = checked
+                        uiState = uiState.copy(dismissOnRailRelease = checked)
+                    },
                     onManageHiddenApps = { openHiddenAppsDialog() }
                 )
 
@@ -884,9 +890,21 @@ class MainActivity : AppCompatActivity() {
 
     @Composable
     private fun AppLauncherCard(
+        dismissOnRailRelease: Boolean,
+        onDismissOnRailReleaseChange: (Boolean) -> Unit,
         onManageHiddenApps: () -> Unit
     ) {
         SectionCard(title = "应用启动器管理") {
+            SwitchSettingRow(
+                label = "字母滑动松手自动关闭面板（未选应用）",
+                checked = dismissOnRailRelease,
+                onCheckedChange = onDismissOnRailReleaseChange
+            )
+            Text(
+                text = "对边缘滑入与点击侧边栏后的字母条滑动统一生效；关闭时松手会停留在当前列表。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Text(
                 text = "长按启动器内的应用图标可置顶、重命名或隐藏；可在此恢复已隐藏的应用。",
                 style = MaterialTheme.typography.bodySmall,
@@ -1231,7 +1249,8 @@ class MainActivity : AppCompatActivity() {
             autoStartOnBoot = triggerConfig.autoStartOnBoot,
             orderedModuleIds = orderedIds,
             enabledModules = enabledMap,
-            pipelineCount = textPipelineStore.loadAll().size
+            pipelineCount = textPipelineStore.loadAll().size,
+            dismissOnRailRelease = appLauncherPrefs.dismissOnRailRelease
         )
     }
 

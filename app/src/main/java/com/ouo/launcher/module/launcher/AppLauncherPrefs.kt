@@ -148,6 +148,13 @@ class AppLauncherPrefs(context: Context) {
         }.getOrDefault(emptyMap())
     }
 
+    /** Whether releasing a slide gesture without selecting an app automatically closes the overlay panel. */
+    var dismissOnRailRelease: Boolean
+        @Synchronized get() = prefs.getBoolean(KEY_DISMISS_ON_RAIL_RELEASE, false)
+        @Synchronized set(value) {
+            prefs.edit().putBoolean(KEY_DISMISS_ON_RAIL_RELEASE, value).apply()
+        }
+
     @Synchronized
     fun toJsonObject(): JSONObject {
         return JSONObject().apply {
@@ -159,6 +166,7 @@ class AppLauncherPrefs(context: Context) {
             put(KEY_LAUNCH_COUNTS, JSONObject().apply {
                 getAllLaunchCounts().forEach { (pkg, count) -> put(pkg, count) }
             })
+            put(KEY_DISMISS_ON_RAIL_RELEASE, dismissOnRailRelease)
         }
     }
 
@@ -217,12 +225,15 @@ class AppLauncherPrefs(context: Context) {
             }
         }
 
-        prefs.edit()
+        val editor = prefs.edit()
             .putString(KEY_PINNED_PACKAGES, JSONArray(pinned).toString())
             .putString(KEY_HIDDEN_PACKAGES, JSONArray(hidden.toList()).toString())
             .putString(KEY_ALIASES, JSONObject(aliases).toString())
             .putString(KEY_LAUNCH_COUNTS, JSONObject(launchCounts).toString())
-            .apply()
+        if (obj.has(KEY_DISMISS_ON_RAIL_RELEASE)) {
+            editor.putBoolean(KEY_DISMISS_ON_RAIL_RELEASE, obj.optBoolean(KEY_DISMISS_ON_RAIL_RELEASE, false))
+        }
+        editor.apply()
     }
 
     /**
@@ -264,5 +275,6 @@ class AppLauncherPrefs(context: Context) {
         private const val KEY_HIDDEN_PACKAGES = "hiddenPackages"
         private const val KEY_ALIASES = "aliases"
         private const val KEY_LAUNCH_COUNTS = "launchCounts"
+        private const val KEY_DISMISS_ON_RAIL_RELEASE = "dismissOnRailRelease"
     }
 }

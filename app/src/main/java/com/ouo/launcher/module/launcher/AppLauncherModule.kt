@@ -272,25 +272,38 @@ class AppLauncherModule : OverlayModule {
                             .onGloballyPositioned { coords ->
                                 railRootRect = coords.boundsInRoot()
                             }
-                            .pointerInput(railLetters) {
+                            .pointerInput(Unit) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     down.consume()
-                                    val heightPx = size.height.toFloat().coerceAtLeast(1f)
-                                    selectLetterOnly(
-                                        letterAtRailLocalY(down.position.y, heightPx, railLetters)
-                                    )
+                                    if (activeMenuEntry != null) closeQuickMenu()
+
+                                    fun dispatchLocal(localX: Float, localY: Float, allowAutoScroll: Boolean) {
+                                        val railScreen = toScreenRect(railRootRect)
+                                        if (!railScreen.isEmpty) {
+                                            updateSelectionFromScreenCoords(
+                                                rawX = railScreen.left + localX,
+                                                rawY = railScreen.top + localY,
+                                                allowAutoScroll = allowAutoScroll
+                                            )
+                                        } else {
+                                            val heightPx = size.height.toFloat().coerceAtLeast(1f)
+                                            selectLetterOnly(
+                                                letterAtRailLocalY(localY, heightPx, currentRailLetters())
+                                            )
+                                        }
+                                    }
+
+                                    dispatchLocal(down.position.x, down.position.y, allowAutoScroll = false)
                                     while (true) {
                                         val event = awaitPointerEvent()
                                         val active = event.changes.firstOrNull { it.pressed }
                                         if (active == null) {
-                                            activeLetter = null
+                                            finishSlideGesture()
                                             break
                                         }
                                         active.consume()
-                                        selectLetterOnly(
-                                            letterAtRailLocalY(active.position.y, heightPx, railLetters)
-                                        )
+                                        dispatchLocal(active.position.x, active.position.y, allowAutoScroll = true)
                                     }
                                 }
                             }
@@ -934,9 +947,10 @@ class AppLauncherModule : OverlayModule {
 
         val slideRect = toScreenRect(slideAreaRootRect)
         if (slideRect.isEmpty) {
-            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            if (action == MotionEvent.ACTION_UP) {
+                finishSlideGesture()
+            } else if (action == MotionEvent.ACTION_CANCEL) {
                 clearSelection()
-                hostRef?.dismissPanel()
             }
             return true
         }
@@ -952,13 +966,7 @@ class AppLauncherModule : OverlayModule {
             }
 
             MotionEvent.ACTION_UP -> {
-                val target = highlightedApp
-                clearSelection()
-                if (target != null) {
-                    launchAppAndDismiss(target)
-                } else {
-                    hostRef?.dismissPanel()
-                }
+                finishSlideGesture()
                 return true
             }
 
@@ -968,6 +976,16 @@ class AppLauncherModule : OverlayModule {
             }
         }
         return false
+    }
+
+    private fun finishSlideGesture() {
+        val target = highlightedApp
+        clearSelection()
+        if (target != null) {
+            launchAppAndDismiss(target)
+        } else if (repository?.prefs?.dismissOnRailRelease == true) {
+            hostRef?.dismissPanel()
+        }
     }
 
     override fun onDestroy() {
