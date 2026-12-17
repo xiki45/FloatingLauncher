@@ -3,30 +3,79 @@ package com.ouo.launcher.overlay
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.util.TypedValue
-import android.view.ActionMode
-import android.view.Gravity
 import android.view.KeyEvent
-import android.view.Menu
-import android.view.MenuInflater
-import android.view.View
-import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
-import android.widget.LinearLayout
-import android.widget.PopupMenu
-import android.widget.TextView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.ouo.launcher.core.OverlayHostContext
 import com.ouo.launcher.core.OverlayModule
 import com.ouo.launcher.core.TriggerEdge
+import com.ouo.launcher.theme.FloatingLauncherTheme
 import com.ouo.launcher.theme.MonetColors
 import com.ouo.launcher.theme.MonetTheme
 
 /**
- * Compact floating panel container docked near the active trigger edge.
- * Themed with Material You Monet dynamic colors (light & dark mode).
+ * Compact Material 3 (Material You) floating panel container docked near the active trigger edge.
+ * Hosts a Jetpack Compose [ComposeView] backed by [OverlayLifecycleOwner] and a custom [TextToolbar].
  */
 class OverlayPanelView(
     context: Context,
@@ -35,252 +84,116 @@ class OverlayPanelView(
     initialEdge: TriggerEdge = TriggerEdge.RIGHT
 ) : FrameLayout(context) {
 
-    private val density = resources.displayMetrics.density
-    private val tabViews = LinkedHashMap<String, TextView>()
-    private val moduleViews = LinkedHashMap<String, View>()
-    private val card: LinearLayout
-    private val closeBtn: TextView
-    private val divider: View
-    private val textActionBar: LinearLayout
-    private val textActionDivider: View
-    private val contentContainer: FrameLayout
-    private var activeModule: OverlayModule? = null
-    private var activeActionMode: OverlayActionMode? = null
+    private val lifecycleOwner = OverlayLifecycleOwner()
+    private val composeView: ComposeView
+    private val overlayTextToolbar = OverlayTextToolbar()
+
+    private var currentModule by mutableStateOf<OverlayModule?>(null)
+    private var dockEdge by mutableStateOf(initialEdge)
+    private var darkTheme by mutableStateOf(MonetTheme.isNightMode(context))
+    private var themeRevision by mutableIntStateOf(0)
     private var colors: MonetColors = MonetTheme.resolve(context)
 
     init {
-        isClickable = true
         isFocusable = true
         isFocusableInTouchMode = true
-        setOnClickListener { host.dismissPanel() }
 
-        card = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            elevation = 16f * density
-            isClickable = true
-            outlineProvider = ViewOutlineProvider.BACKGROUND
-            clipToOutline = true
-        }
+        lifecycleOwner.onCreate()
+        setViewTreeLifecycleOwner(lifecycleOwner)
+        setViewTreeSavedStateRegistryOwner(lifecycleOwner)
 
-        val header = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(8), dp(8), dp(8))
-        }
-
-        val tabsRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        modules.forEach { module ->
-            val tab = TextView(context).apply {
-                text = module.title
-                maxLines = 1
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setPadding(dp(12), dp(6), dp(12), dp(6))
-                setOnClickListener { selectModule(module.id) }
-            }
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                marginEnd = dp(6)
-            }
-            tabsRow.addView(tab, lp)
-            tabViews[module.id] = tab
-        }
-
-        val tabsScroll = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            isFillViewport = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            addView(
-                tabsRow,
-                LayoutParams(
-                    LayoutParams.WRAP_CONTENT,
-                    LayoutParams.WRAP_CONTENT
-                )
+        composeView = ComposeView(context).apply {
+            setViewTreeLifecycleOwner(lifecycleOwner)
+            setViewTreeSavedStateRegistryOwner(lifecycleOwner)
+            setViewCompositionStrategy(
+                ViewCompositionStrategy.DisposeOnDetachedFromWindow
             )
-        }
-
-        closeBtn = TextView(context).apply {
-            text = "×"
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-            setOnClickListener { host.dismissPanel() }
-        }
-
-        header.addView(
-            tabsScroll,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(6)
+            setContent {
+                val revision = themeRevision
+                FloatingLauncherTheme(darkTheme = darkTheme) {
+                    CompositionLocalProvider(LocalTextToolbar provides overlayTextToolbar) {
+                        PanelRootContent(themeRev = revision)
+                    }
+                }
             }
-        )
-        header.addView(closeBtn)
-
-        divider = View(context)
-        textActionBar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            visibility = View.GONE
-            setPadding(dp(8), dp(6), dp(8), dp(6))
         }
-        textActionDivider = View(context).apply {
-            visibility = View.GONE
-        }
-        contentContainer = FrameLayout(context)
 
-        card.addView(
-            header,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+        addView(
+            composeView,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         )
-        card.addView(
-            divider,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
-        )
-        card.addView(
-            textActionBar,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
-        card.addView(
-            textActionDivider,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
-        )
-        card.addView(
-            contentContainer,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        )
+    }
 
-        addView(card, buildCardLayoutParams(initialEdge))
-        applyTheme(colors)
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        lifecycleOwner.onResume()
+    }
+
+    override fun onDetachedFromWindow() {
+        overlayTextToolbar.hide()
+        lifecycleOwner.onPause()
+        super.onDetachedFromWindow()
     }
 
     fun applyTheme(newColors: MonetColors) {
         colors = newColors
-        val c = newColors
-        setBackgroundColor(c.scrimBackdrop)
-
-        card.background = GradientDrawable().apply {
-            setColor(c.surfaceOverlay)
-            cornerRadius = 20f * density
-            setStroke(dp(1), c.outlineVariant)
-        }
-
-        closeBtn.setTextColor(c.onSurfaceVariant)
-        closeBtn.background = GradientDrawable().apply {
-            setColor(c.surfaceContainerHigh)
-            cornerRadius = 12f * density
-        }
-
-        divider.setBackgroundColor(c.outlineVariant)
-        textActionBar.setBackgroundColor(c.surfaceContainer)
-        textActionDivider.setBackgroundColor(c.outlineVariant)
-        activeActionMode?.refreshBar()
-        updateTabStyles(activeModule?.id)
-        modules.forEach { it.onThemeChanged(c) }
+        darkTheme = newColors.isDark
+        themeRevision++
+        modules.forEach { it.onThemeChanged(newColors) }
     }
 
     fun updateDockEdge(edge: TriggerEdge) {
-        card.layoutParams = buildCardLayoutParams(edge)
-    }
-
-    private fun buildCardLayoutParams(edge: TriggerEdge): LayoutParams {
-        val dm = resources.displayMetrics
-        val targetWidth = (dm.widthPixels * 0.74f).toInt().coerceAtMost(dp(300)).coerceAtLeast(dp(240))
-        val targetHeight = (dm.heightPixels * 0.56f).toInt().coerceAtMost(dp(490)).coerceAtLeast(dp(340))
-        val horizGravity = if (edge == TriggerEdge.RIGHT) Gravity.END else Gravity.START
-        return LayoutParams(targetWidth, targetHeight).apply {
-            gravity = horizGravity or Gravity.CENTER_VERTICAL
-            marginStart = dp(10)
-            marginEnd = dp(10)
-        }
+        dockEdge = edge
     }
 
     fun selectModule(moduleId: String) {
         val target = modules.firstOrNull { it.id == moduleId } ?: modules.firstOrNull() ?: return
-        if (activeModule?.id == target.id && contentContainer.childCount > 0) {
+        if (currentModule?.id == target.id) {
             host.setWindowFocusable(target.requiresFocus)
             target.onThemeChanged(colors)
             target.onShow()
             return
         }
 
-        activeActionMode?.finish()
-        activeModule?.onHide()
-        activeModule = target
+        overlayTextToolbar.hide()
+        currentModule?.onHide()
+        currentModule = target
 
-        val view = moduleViews.getOrPut(target.id) {
-            target.createView(context, host)
-        }
-
-        contentContainer.removeAllViews()
-        contentContainer.addView(
-            view,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-        )
-
-        updateTabStyles(target.id)
         host.setWindowFocusable(target.requiresFocus)
         target.onThemeChanged(colors)
         target.onShow()
     }
 
-    fun getActiveModule(): OverlayModule? = activeModule
+    fun getActiveModule(): OverlayModule? = currentModule
 
     fun onPanelHidden() {
-        activeActionMode?.finish()
-        activeModule?.onHide()
+        overlayTextToolbar.hide()
+        currentModule?.onHide()
+    }
+
+    /** Releases only the Compose lifecycle host when the window is removed, keeping module state alive. */
+    fun releaseComposeHost() {
+        overlayTextToolbar.hide()
+        lifecycleOwner.onDestroy()
     }
 
     fun destroyModules() {
-        activeActionMode?.finish()
+        overlayTextToolbar.hide()
         modules.forEach { it.onDestroy() }
-        moduleViews.clear()
-    }
-
-    override fun startActionModeForChild(
-        originalView: View?,
-        callback: ActionMode.Callback?
-    ): ActionMode? {
-        return startActionModeForChild(originalView, callback, ActionMode.TYPE_FLOATING)
-    }
-
-    override fun startActionModeForChild(
-        originalView: View?,
-        callback: ActionMode.Callback?,
-        type: Int
-    ): ActionMode? {
-        if (originalView == null || callback == null) {
-            return super.startActionModeForChild(originalView, callback, type)
-        }
-        activeActionMode?.finish()
-        val mode = OverlayActionMode(originalView, callback)
-        if (!mode.start()) {
-            return null
-        }
-        activeActionMode = mode
-        return mode
+        lifecycleOwner.onDestroy()
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         if (hasWindowFocus) {
-            activeModule?.onWindowFocusGained()
+            currentModule?.onWindowFocusGained()
         }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
-            if (activeActionMode != null) {
-                activeActionMode?.finish()
+            if (overlayTextToolbar.status == TextToolbarStatus.Shown) {
+                overlayTextToolbar.hide()
                 return true
             }
             host.dismissPanel()
@@ -301,156 +214,289 @@ class OverlayPanelView(
         return hasImageMime && !hasTextMime
     }
 
-    /**
-     * Lightweight ActionMode host for EditText selection inside a Service overlay window,
-     * where Activity's DecorView floating toolbar is unavailable.
-     */
-    private inner class OverlayActionMode(
-        private val targetView: View,
-        private val callback: ActionMode.Callback
-    ) : ActionMode() {
-
-        private val menu: Menu = PopupMenu(context, this@OverlayPanelView).menu
-        private var finished = false
-
-        fun start(): Boolean {
-            if (!callback.onCreateActionMode(this, menu)) {
-                return false
-            }
-            callback.onPrepareActionMode(this, menu)
-            refreshBar()
-            return true
+    @Composable
+    private fun PanelRootContent(themeRev: Int) {
+        @Suppress("UNUSED_VARIABLE")
+        val rev = themeRev
+        val cfg = LocalConfiguration.current
+        val targetWidth = (cfg.screenWidthDp * 0.78f).coerceIn(260f, 320f).dp
+        val targetHeight = (cfg.screenHeightDp * 0.60f).coerceIn(360f, 520f).dp
+        val alignment = if (dockEdge == TriggerEdge.RIGHT) {
+            Alignment.CenterEnd
+        } else {
+            Alignment.CenterStart
         }
 
-        fun refreshBar() {
-            if (finished) return
-            val c = colors
-            textActionBar.removeAllViews()
+        val scrimColor = MaterialTheme.colorScheme.scrim.copy(
+            alpha = if (darkTheme) 0.45f else 0.28f
+        )
 
-            val candidates = listOf(
-                android.R.id.cut to "剪切",
-                android.R.id.copy to "复制",
-                android.R.id.paste to "粘贴",
-                android.R.id.selectAll to "全选"
-            )
-
-            val visibleActions = candidates.filter { (itemId, _) ->
-                val menuItem = menu.findItem(itemId)
-                menuItem != null && menuItem.isVisible && menuItem.isEnabled
-            }
-
-            visibleActions.forEach { (itemId, label) ->
-                val btn = createBarButton(
-                    label = label,
-                    bgColor = c.primaryContainer,
-                    fgColor = c.onPrimaryContainer
-                ) {
-                    if (itemId == android.R.id.paste && isClipboardImageOnly()) {
-                        host.showToast("剪贴板为图片内容，无法粘贴")
-                        return@createBarButton
-                    }
-                    val menuItem = menu.findItem(itemId)
-                    val handled = if (menuItem != null) {
-                        callback.onActionItemClicked(this, menuItem)
-                    } else {
-                        false
-                    }
-                    if (!handled && targetView is TextView) {
-                        targetView.onTextContextMenuItem(itemId)
-                    }
-                }
-                textActionBar.addView(
-                    btn,
-                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginEnd = dp(5)
-                    }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(scrimColor)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { host.dismissPanel() }
+                ),
+            contentAlignment = alignment
+        ) {
+            Surface(
+                modifier = Modifier
+                    .padding(horizontal = 10.dp)
+                    .width(targetWidth)
+                    .height(targetHeight)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    ),
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                tonalElevation = 6.dp,
+                shadowElevation = 14.dp,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                 )
-            }
-
-            val doneBtn = createBarButton(
-                label = "完成",
-                bgColor = c.surfaceContainerHigh,
-                fgColor = c.onSurfaceVariant
             ) {
-                finish()
-            }
-            textActionBar.addView(
-                doneBtn,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            )
-
-            val shouldShow = visibleActions.isNotEmpty()
-            textActionBar.visibility = if (shouldShow) View.VISIBLE else View.GONE
-            textActionDivider.visibility = if (shouldShow) View.VISIBLE else View.GONE
-        }
-
-        private fun createBarButton(
-            label: String,
-            bgColor: Int,
-            fgColor: Int,
-            onClick: () -> Unit
-        ): TextView {
-            return TextView(context).apply {
-                text = label
-                gravity = Gravity.CENTER
-                maxLines = 1
-                setTextColor(fgColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setTypeface(null, Typeface.BOLD)
-                setPadding(dp(8), dp(6), dp(8), dp(6))
-                background = GradientDrawable().apply {
-                    setColor(bgColor)
-                    cornerRadius = 8f * density
+                Column(modifier = Modifier.fillMaxSize()) {
+                    PanelHeaderBar()
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    )
+                    OverlayTextToolbarBar()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        val current = currentModule
+                        Crossfade(
+                            targetState = current,
+                            animationSpec = tween(durationMillis = 160),
+                            label = "overlay_module_crossfade"
+                        ) { mod ->
+                            mod?.Content(host)
+                        }
+                    }
                 }
-                setOnClickListener { onClick() }
-            }
-        }
-
-        override fun setTitle(title: CharSequence?) = Unit
-        override fun setTitle(resId: Int) = Unit
-        override fun setSubtitle(subtitle: CharSequence?) = Unit
-        override fun setSubtitle(resId: Int) = Unit
-        override fun setCustomView(view: View?) = Unit
-
-        override fun invalidate() {
-            if (finished) return
-            callback.onPrepareActionMode(this, menu)
-            refreshBar()
-        }
-
-        override fun finish() {
-            if (finished) return
-            finished = true
-            if (activeActionMode === this) {
-                activeActionMode = null
-            }
-            textActionBar.visibility = View.GONE
-            textActionDivider.visibility = View.GONE
-            textActionBar.removeAllViews()
-            callback.onDestroyActionMode(this)
-        }
-
-        override fun getMenu(): Menu = menu
-        override fun getTitle(): CharSequence? = null
-        override fun getSubtitle(): CharSequence? = null
-        override fun getCustomView(): View? = null
-        override fun getMenuInflater(): MenuInflater = MenuInflater(context)
-    }
-
-    private fun updateTabStyles(selectedId: String?) {
-        val c = colors
-        tabViews.forEach { (id, tab) ->
-            val selected = id == selectedId
-            tab.setTextColor(if (selected) c.onPrimary else c.onSurfaceVariant)
-            tab.background = GradientDrawable().apply {
-                setColor(if (selected) c.primary else c.surfaceContainerHigh)
-                cornerRadius = 14f * density
             }
         }
     }
 
-    private fun dp(value: Int): Int = (value * density).toInt()
+    @Composable
+    private fun PanelHeaderBar() {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                modules.forEach { module ->
+                    val selected = currentModule?.id == module.id
+                    val bgColor by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        animationSpec = tween(160),
+                        label = "tab_bg"
+                    )
+                    val contentColor by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = tween(160),
+                        label = "tab_fg"
+                    )
+
+                    Surface(
+                        onClick = { selectModule(module.id) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = bgColor,
+                        contentColor = contentColor
+                    ) {
+                        Text(
+                            text = module.title,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            FilledTonalIconButton(
+                onClick = { host.dismissPanel() },
+                modifier = Modifier.size(30.dp),
+                shape = CircleShape,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "关闭",
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun OverlayTextToolbarBar() {
+        val state = overlayTextToolbar.barState
+        AnimatedVisibility(
+            visible = state.visible,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    state.onCut?.let { action ->
+                        ToolbarActionPill("剪切", Modifier.weight(1f)) {
+                            action()
+                            overlayTextToolbar.hide()
+                        }
+                    }
+                    state.onCopy?.let { action ->
+                        ToolbarActionPill("复制", Modifier.weight(1f)) {
+                            action()
+                            overlayTextToolbar.hide()
+                        }
+                    }
+                    state.onPaste?.let { action ->
+                        ToolbarActionPill("粘贴", Modifier.weight(1f)) {
+                            if (isClipboardImageOnly()) {
+                                host.showToast("剪贴板为图片内容，无法粘贴")
+                            } else {
+                                action()
+                                overlayTextToolbar.hide()
+                            }
+                        }
+                    }
+                    state.onSelectAll?.let { action ->
+                        ToolbarActionPill("全选", Modifier.weight(1f)) {
+                            action()
+                        }
+                    }
+                    Surface(
+                        onClick = { overlayTextToolbar.hide() },
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    ) {
+                        Text(
+                            text = "完成",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun ToolbarActionPill(
+        label: String,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit
+    ) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier,
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.padding(PaddingValues(horizontal = 6.dp, vertical = 5.dp))
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+
+    private data class ToolbarBarState(
+        val visible: Boolean = false,
+        val onCopy: (() -> Unit)? = null,
+        val onPaste: (() -> Unit)? = null,
+        val onCut: (() -> Unit)? = null,
+        val onSelectAll: (() -> Unit)? = null
+    )
+
+    /**
+     * Custom Compose [TextToolbar] for Service overlay windows where the system floating toolbar
+     * is unavailable. Renders actions inside the panel header via [OverlayTextToolbarBar].
+     */
+    private class OverlayTextToolbar : TextToolbar {
+        var barState by mutableStateOf(ToolbarBarState())
+            private set
+
+        override val status: TextToolbarStatus
+            get() = if (barState.visible) TextToolbarStatus.Shown else TextToolbarStatus.Hidden
+
+        override fun showMenu(
+            rect: Rect,
+            onCopyRequested: (() -> Unit)?,
+            onPasteRequested: (() -> Unit)?,
+            onCutRequested: (() -> Unit)?,
+            onSelectAllRequested: (() -> Unit)?
+        ) {
+            val hasAny = onCopyRequested != null ||
+                onPasteRequested != null ||
+                onCutRequested != null ||
+                onSelectAllRequested != null
+            barState = ToolbarBarState(
+                visible = hasAny,
+                onCopy = onCopyRequested,
+                onPaste = onPasteRequested,
+                onCut = onCutRequested,
+                onSelectAll = onSelectAllRequested
+            )
+        }
+
+        override fun hide() {
+            if (barState.visible) {
+                barState = ToolbarBarState(visible = false)
+            }
+        }
+    }
 }

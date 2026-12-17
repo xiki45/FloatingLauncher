@@ -5,8 +5,8 @@
 ## 核心特性
 
 - **悬浮窗常驻基座**
-  - 基于 `FOREGROUND_SERVICE_SPECIAL_USE` 与 `TYPE_APPLICATION_OVERLAY` 保持前台常驻，面板采用紧凑侧边抽屉布局、圆角裁剪与可横向滚动 Tab 栏。
-  - 在 `OverlayPanelView` 内实现 `startActionModeForChild` 自定义文本编辑栏，悬浮窗内所有输入框选中文本时均支持剪切、复制、粘贴与全选。
+  - 基于 `FOREGROUND_SERVICE_SPECIAL_USE` 与 `TYPE_APPLICATION_OVERLAY` 保持前台常驻；边缘触发条保留轻量原生 View，悬浮面板与全部功能模块均基于 Jetpack Compose Material 3（配合 `OverlayLifecycleOwner`）构建，支持圆角 M3 容器、水波纹胶囊 Tab 与 `Crossfade` 切换动效。
+  - 在 `OverlayPanelView` 内通过自定义 `LocalTextToolbar` 接管悬浮窗文本选择菜单，所有输入框选中文本时均在面板顶部滑出快捷编辑栏（剪切、复制、粘贴与全选）。
   - 通过 `OverlayModule` + `ModuleRegistry` + `ModuleConfig` 解耦模块，支持首页自由开关与调整 Tab 排序并热重载。
 - **首字母分类应用启动器**
   - 使用 Android 内置 ICU `Transliterator`（`Han-Latin; Latin-ASCII`）对中英文应用名及自定义别名提取首字母，按 `★`、`A–Z` 与 `#` 分组并组内排序。
@@ -27,8 +27,8 @@
   - 屏幕边缘悬浮条支持按住滑动直达应用、轻点展开面板、长按上下拖动调整位置；首页支持左/右边缘、上下位置（`15% ~ 85%`）、透明度（`20% ~ 100%`）、高度（`64dp ~ 180dp`）、粗细（`5dp ~ 16dp`）与横屏自动隐藏防误触。
   - 支持 `BOOT_COMPLETED` 开机自启、`MY_PACKAGE_REPLACED` 覆盖安装恢复，以及可选的零事件无障碍服务（`OverlayAccessibilityService`，不读取屏幕内容，适配无障碍管理器自动拉起）；同时提供通知栏常驻快捷入口与下拉快捷设置磁贴（Quick Settings Tile）。
   - 支持通过系统文件选择器或剪贴板一键导出/导入全量 JSON 配置（触发条、模块排序、正则规则、文本处理流程、应用置顶/隐藏/别名、常用文本分类与短语、快捷方式）。
-- **Material You 莫奈动态取色**
-  - 基于 Jetpack Compose Material 3：Android 12+ 通过 `dynamicLightColorScheme` / `dynamicDarkColorScheme` 跟随壁纸动态取色并支持深浅色模式自动切换；Android 12 以下回退到静态 `LightColors` / `DarkColors`。
+- **全量 Material 3 (Material You) 界面**
+  - 悬浮面板、4 个功能模块、主设置页（`MainActivity`）与流程编辑器（`PipelineEditorActivity`）全面采用 Jetpack Compose Material 3 构建；Android 12+ 通过 `dynamicLightColorScheme` / `dynamicDarkColorScheme` 跟随壁纸动态取色并自动适配深浅色模式。
 
 ## 项目结构
 
@@ -43,8 +43,9 @@ app/src/main/java/com/ouo/launcher/
 │   └── ConfigBackupManager.kt       # 全量配置 JSON 导出与导入
 ├── overlay/
 │   ├── OverlayHostService.kt        # 前台常驻悬浮窗宿主服务
-│   ├── EdgeTriggerHandleView.kt     # 边缘悬浮触发条
-│   └── OverlayPanelView.kt          # 紧凑悬浮面板容器与可滚动 Tab 栏
+│   ├── OverlayLifecycleOwner.kt     # Service 悬浮窗 Compose Lifecycle / SavedState 桥接
+│   ├── EdgeTriggerHandleView.kt     # 边缘悬浮触发条（轻量原生 View）
+│   └── OverlayPanelView.kt          # Compose Material 3 悬浮面板容器与自定义 TextToolbar
 ├── module/
 │   ├── launcher/                    # 首字母应用启动器、置顶/常用、隐藏/别名与安装监听
 │   ├── clipboard/                   # 文本处理（流程/HTTP/正则/Base64/URL）、流程编辑器与规则存储

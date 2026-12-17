@@ -1,32 +1,92 @@
 package com.ouo.launcher.module.snippets
 
-import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.text.InputType
-import android.text.TextUtils
-import android.util.TypedValue
-import android.view.Gravity
-import android.view.HapticFeedbackConstants
-import android.view.MotionEvent
-import android.view.View
-import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
-import android.widget.HorizontalScrollView
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ouo.launcher.core.OverlayHostContext
 import com.ouo.launcher.core.OverlayModule
-import com.ouo.launcher.theme.MonetColors
-import com.ouo.launcher.theme.MonetTheme
+import kotlinx.coroutines.launch
 
 /**
- * Floating snippets and clipboard history module themed with Material You Monet colors.
+ * Floating snippets and clipboard history module built with Jetpack Compose Material 3 (Material You).
  */
 class SnippetsModule : OverlayModule {
 
@@ -38,472 +98,1220 @@ class SnippetsModule : OverlayModule {
         SNIPPETS, HISTORY
     }
 
-    private enum class ButtonRole {
-        PRIMARY, SECONDARY, TONAL, ERROR
-    }
-
-    private var host: OverlayHostContext? = null
-    private var appContextRef: Context? = null
+    private var hostRef: OverlayHostContext? = null
     private var clipboardManager: ClipboardManager? = null
     private var store: SnippetStore? = null
+    private var pendingFocusClipboardRead: Boolean = false
 
-    private var tabContainer: LinearLayout? = null
-    private var snippetsTabBtn: TextView? = null
-    private var historyTabBtn: TextView? = null
+    private var currentTab by mutableStateOf(Tab.SNIPPETS)
+    private var categories by mutableStateOf<List<SnippetCategory>>(emptyList())
+    private var snippets by mutableStateOf<List<SnippetItem>>(emptyList())
+    private var historyItems by mutableStateOf<List<ClipboardHistoryItem>>(emptyList())
 
-    private var snippetsPage: LinearLayout? = null
-    private var historyPage: LinearLayout? = null
+    private var selectedCategoryId by mutableStateOf<String?>(null)
+    private var showAddCategory by mutableStateOf(false)
+    private var newCategoryText by mutableStateOf("")
 
-    private var categoryChipsRow: LinearLayout? = null
-    private var addCategoryRow: LinearLayout? = null
-    private var newCategoryEdit: EditText? = null
-    private var manageCategoryBar: LinearLayout? = null
-    private var manageCategoryLabel: TextView? = null
-    private var renameCategoryEdit: EditText? = null
+    private var managingCategoryId by mutableStateOf<String?>(null)
+    private var renameCategoryText by mutableStateOf("")
 
-    private var snippetsHintView: TextView? = null
-    private var snippetsScrollView: ScrollView? = null
-    private var snippetFormContainer: LinearLayout? = null
-    private var snippetFormTitleView: TextView? = null
-    private var snippetTitleEdit: EditText? = null
-    private var formCategoryChipsRow: LinearLayout? = null
-    private var snippetContentEdit: EditText? = null
-    private var snippetCardsContainer: LinearLayout? = null
+    private var showSnippetForm by mutableStateOf(false)
+    private var editingSnippetId by mutableStateOf<String?>(null)
+    private var snippetTitleText by mutableStateOf("")
+    private var snippetContentText by mutableStateOf("")
+    private var formCategoryId by mutableStateOf("")
+    private var formScrollTrigger by mutableIntStateOf(0)
 
-    private var historyCardsContainer: LinearLayout? = null
-
-    private val labels = mutableListOf<TextView>()
-    private val editTexts = mutableListOf<EditText>()
-    private val themedButtons = mutableListOf<Pair<TextView, ButtonRole>>()
-
-    private var currentTab: Tab = Tab.SNIPPETS
-    private var categories: List<SnippetCategory> = emptyList()
-    private var snippets: List<SnippetItem> = emptyList()
-    private var historyItems: List<ClipboardHistoryItem> = emptyList()
-
-    private var selectedCategoryId: String? = null
-    private var managingCategoryId: String? = null
-    private var editingSnippetId: String? = null
-    private var formCategoryId: String = ""
-    private var expandedSnippetId: String? = null
-    private var expandedHistoryId: String? = null
-
-    private var density = 1f
-    private var colors: MonetColors? = null
-
-    override fun createView(context: Context, host: OverlayHostContext): View {
-        this.host = host
-        this.appContextRef = context
-        this.clipboardManager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        this.store = SnippetStore(context)
-        this.density = context.resources.displayMetrics.density
-        val palette = MonetTheme.resolve(context).also { colors = it }
-
-        labels.clear()
-        editTexts.clear()
-        themedButtons.clear()
-
-        val root = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(10))
-        }
-
-        // Top segmented tab switcher
-        val tabs = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(3), dp(3), dp(3), dp(3))
-        }
-        tabContainer = tabs
-
-        val tabSnippets = TextView(context).apply {
-            text = "常用短语"
-            gravity = Gravity.CENTER
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(6), dp(6), dp(6), dp(6))
-            setOnClickListener { switchTab(Tab.SNIPPETS) }
-        }
-        snippetsTabBtn = tabSnippets
-
-        val tabHistory = TextView(context).apply {
-            text = "剪贴板历史 (0)"
-            gravity = Gravity.CENTER
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(6), dp(6), dp(6), dp(6))
-            setOnClickListener { switchTab(Tab.HISTORY) }
-        }
-        historyTabBtn = tabHistory
-
-        tabs.addView(tabSnippets, weightLp(1f, marginEnd = dp(3)))
-        tabs.addView(tabHistory, weightLp(1f))
-        root.addView(tabs, matchWrapLp(bottom = dp(8)))
-
-        val snippetsContainer = buildSnippetsPage(context)
-        snippetsPage = snippetsContainer
-        root.addView(snippetsContainer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        val historyContainer = buildHistoryPage(context)
-        historyPage = historyContainer
-        root.addView(historyContainer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        reloadAllData()
-        switchTab(Tab.SNIPPETS)
-        onThemeChanged(palette)
-        return root
-    }
+    private var expandedSnippetId by mutableStateOf<String?>(null)
+    private var expandedHistoryId by mutableStateOf<String?>(null)
+    private var clearFocusTrigger by mutableIntStateOf(0)
 
     override fun onShow() {
         expandedSnippetId = null
         expandedHistoryId = null
         reloadAllData()
-        updateTabUI()
-        renderCategoryBar()
-        renderFormCategoryChips()
-        renderSnippetCards()
-        renderHistoryCards()
     }
 
     override fun onHide() {
         expandedSnippetId = null
         expandedHistoryId = null
         closeAllInlineForms()
-        hideKeyboard()
+        clearFocusTrigger++
     }
 
     override fun onWindowFocusGained() {
+        val currentStore = store
+        if (currentStore == null) {
+            pendingFocusClipboardRead = true
+            return
+        }
         val text = readClipboardText(silent = true) ?: return
-        val currentStore = store ?: return
         val changed = currentStore.recordClipboard(text)
         if (changed || historyItems.isEmpty()) {
             historyItems = currentStore.loadHistory()
-            updateHistoryTabTitle()
-            if (currentTab == Tab.HISTORY) {
-                renderHistoryCards()
+        }
+    }
+
+    @Composable
+    override fun Content(host: OverlayHostContext) {
+        ensureInitialized(host)
+
+        val focusManager = LocalFocusManager.current
+        val keyboardController = LocalSoftwareKeyboardController.current
+        val haptic = LocalHapticFeedback.current
+        val colorScheme = MaterialTheme.colorScheme
+        val scope = rememberCoroutineScope()
+        val snippetsListState = rememberLazyListState()
+
+        LaunchedEffect(clearFocusTrigger) {
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        }
+
+        LaunchedEffect(formScrollTrigger) {
+            if (formScrollTrigger > 0 && showSnippetForm) {
+                snippetsListState.animateScrollToItem(0)
+            }
+        }
+
+        DisposableEffect(Unit) {
+            onDispose {
+                keyboardController?.hide()
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            SegmentedTabBar(
+                currentTab = currentTab,
+                historyCount = historyItems.size,
+                onSelectTab = { target ->
+                    if (currentTab != target) {
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        if (target == Tab.HISTORY) {
+                            closeAllInlineForms()
+                        }
+                    }
+                    currentTab = target
+                    if (target == Tab.HISTORY) {
+                        historyItems = store?.loadHistory().orEmpty()
+                    }
+                }
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            if (currentTab == Tab.SNIPPETS) {
+                SnippetsTabContent(
+                    host = host,
+                    snippetsListState = snippetsListState,
+                    onCopySnippet = { item ->
+                        copyTextToClipboard(item.content)
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        host.showToast("已复制：${item.title}")
+                    },
+                    onLongPressCategory = { cat ->
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        toggleManageCategoryBar(cat)
+                    },
+                    onLongPressSnippet = { item ->
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        expandedSnippetId = if (expandedSnippetId == item.id) null else item.id
+                    },
+                    onHideKeyboard = {
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                    },
+                    onScrollToForm = {
+                        scope.launch { snippetsListState.animateScrollToItem(0) }
+                    }
+                )
+            } else {
+                HistoryTabContent(
+                    host = host,
+                    onCopyHistory = { item ->
+                        copyTextToClipboard(item.content)
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        host.showToast("已复制到剪贴板")
+                    },
+                    onLongPressHistory = { item ->
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        expandedHistoryId = if (expandedHistoryId == item.id) null else item.id
+                    },
+                    onSaveAsSnippet = { item ->
+                        expandedHistoryId = null
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        currentTab = Tab.SNIPPETS
+                        openSnippetFormForAdd(prefillContent = item.content)
+                    },
+                    colorSchemePrimary = colorScheme.primary
+                )
             }
         }
     }
 
-    override fun onThemeChanged(colors: MonetColors) {
-        this.colors = colors
-
-        tabContainer?.background = GradientDrawable().apply {
-            setColor(colors.surfaceContainer)
-            cornerRadius = 11f * density
-            setStroke(dp(1), colors.outlineVariant)
+    private fun ensureInitialized(host: OverlayHostContext) {
+        hostRef = host
+        if (clipboardManager == null) {
+            clipboardManager = host.appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         }
-        updateTabStyles()
-
-        addCategoryRow?.background = GradientDrawable().apply {
-            setColor(colors.surfaceContainerHigh)
-            cornerRadius = 10f * density
-            setStroke(dp(1), colors.primary)
-        }
-        manageCategoryBar?.background = GradientDrawable().apply {
-            setColor(colors.surfaceContainerHigh)
-            cornerRadius = 10f * density
-            setStroke(dp(1), colors.secondary)
-        }
-        manageCategoryLabel?.setTextColor(colors.secondary)
-
-        snippetsHintView?.setTextColor(colors.onSurfaceVariant)
-
-        snippetFormContainer?.background = GradientDrawable().apply {
-            setColor(colors.surfaceContainerHigh)
-            cornerRadius = 12f * density
-            setStroke(dp(1), colors.primary)
-        }
-        snippetFormTitleView?.setTextColor(colors.primary)
-
-        labels.forEach { it.setTextColor(colors.onSurfaceVariant) }
-
-        editTexts.forEach { edit ->
-            edit.setTextColor(colors.onSurface)
-            edit.setHintTextColor(colors.onSurfaceMuted)
-            edit.background = GradientDrawable().apply {
-                setColor(colors.surface)
-                cornerRadius = 9f * density
-                setStroke(dp(1), colors.outlineVariant)
+        if (store == null) {
+            store = SnippetStore(host.appContext)
+            reloadAllData()
+            if (pendingFocusClipboardRead) {
+                pendingFocusClipboardRead = false
+                onWindowFocusGained()
             }
         }
-
-        themedButtons.forEach { (btn, role) ->
-            styleButton(btn, role, colors)
-        }
-
-        renderCategoryBar()
-        renderFormCategoryChips()
-        renderSnippetCards()
-        renderHistoryCards()
     }
 
-    private fun buildSnippetsPage(context: Context): LinearLayout {
-        val page = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-
-        // 1. Horizontal category bar
-        val categoryScroll = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-        }
-        val catRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        categoryChipsRow = catRow
-        categoryScroll.addView(catRow)
-        page.addView(categoryScroll, matchWrapLp(bottom = dp(6)))
-
-        // Inline add-category row
-        val addCatBar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            visibility = View.GONE
-            setPadding(dp(8), dp(7), dp(8), dp(7))
-        }
-        val catInput = createSingleLineEditText(context, "新分类名称")
-        newCategoryEdit = catInput
-        addCatBar.addView(catInput, weightLp(1f, marginEnd = dp(5)))
-        addCatBar.addView(
-            createActionButton(context, "添加", ButtonRole.PRIMARY) { submitAddCategory() },
-            wrapLp(marginEnd = dp(4))
-        )
-        addCatBar.addView(
-            createActionButton(context, "取消", ButtonRole.TONAL) { closeAddCategoryRow() },
-            wrapLp()
-        )
-        addCategoryRow = addCatBar
-        page.addView(addCatBar, matchWrapLp(bottom = dp(6)))
-
-        // Inline manage-category bar (triggered by long-press on a category chip)
-        val manageBar = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            setPadding(dp(8), dp(7), dp(8), dp(7))
-        }
-        val manageLabel = TextView(context).apply {
-            text = "管理分类"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTypeface(null, Typeface.BOLD)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        manageCategoryLabel = manageLabel
-        manageBar.addView(manageLabel, matchWrapLp(bottom = dp(5)))
-
-        val renameInput = createSingleLineEditText(context, "输入新的分类名称")
-        renameCategoryEdit = renameInput
-        manageBar.addView(renameInput, matchWrapLp(bottom = dp(6)))
-
-        val manageBtnRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        manageBtnRow.addView(
-            createActionButton(context, "重命名", ButtonRole.PRIMARY) { submitRenameCategory() },
-            weightLp(1f, marginEnd = dp(5))
-        )
-        manageBtnRow.addView(
-            createActionButton(context, "删除", ButtonRole.ERROR) { submitDeleteCategory() },
-            weightLp(0.85f, marginEnd = dp(5))
-        )
-        manageBtnRow.addView(
-            createActionButton(context, "取消", ButtonRole.TONAL) { closeManageCategoryBar() },
-            weightLp(0.75f)
-        )
-        manageBar.addView(manageBtnRow, matchWrapLp())
-        manageCategoryBar = manageBar
-        page.addView(manageBar, matchWrapLp(bottom = dp(6)))
-
-        // 2. Action bar
-        val actionBar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val hint = TextView(context).apply {
-            text = "点击复制 · 长按管理"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        snippetsHintView = hint
-        actionBar.addView(hint, weightLp(1f, marginEnd = dp(6)))
-        actionBar.addView(
-            createActionButton(context, "+ 新增短语", ButtonRole.PRIMARY) {
-                openSnippetFormForAdd()
-            },
-            wrapLp()
-        )
-        page.addView(actionBar, matchWrapLp(bottom = dp(6)))
-
-        // 3 & 4. Scrollable form + snippet cards
-        val scroll = ScrollView(context).apply {
-            isFillViewport = true
-            overScrollMode = View.OVER_SCROLL_NEVER
-        }
-        snippetsScrollView = scroll
-
-        val scrollContent = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-
-        val form = buildSnippetForm(context)
-        snippetFormContainer = form
-        scrollContent.addView(form, matchWrapLp(bottom = dp(8)))
-
-        val cardsBox = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        snippetCardsContainer = cardsBox
-        scrollContent.addView(cardsBox, matchWrapLp())
-
-        scroll.addView(scrollContent)
-        page.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        return page
-    }
-
-    private fun buildSnippetForm(context: Context): LinearLayout {
-        val form = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-        }
-
-        val formTitle = TextView(context).apply {
-            text = "新增短语"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTypeface(null, Typeface.BOLD)
-        }
-        snippetFormTitleView = formTitle
-        form.addView(formTitle, matchWrapLp(bottom = dp(6)))
-
-        form.addView(createLabel(context, "标题"), matchWrapLp(bottom = dp(3)))
-        val titleInput = createSingleLineEditText(context, "例如：常用收货地址")
-        snippetTitleEdit = titleInput
-        form.addView(titleInput, matchWrapLp(bottom = dp(6)))
-
-        form.addView(createLabel(context, "分类"), matchWrapLp(bottom = dp(3)))
-        val catScroll = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-        }
-        val catRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        formCategoryChipsRow = catRow
-        catScroll.addView(catRow)
-        form.addView(catScroll, matchWrapLp(bottom = dp(6)))
-
-        form.addView(createLabel(context, "内容"), matchWrapLp(bottom = dp(3)))
-        val contentInput = createMultiLineEditText(context, "输入要快速复制的短语或模板...", minLines = 2)
-        snippetContentEdit = contentInput
-        form.addView(contentInput, matchWrapLp(bottom = dp(8)))
-
-        val btnRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        btnRow.addView(
-            createActionButton(context, "保存", ButtonRole.PRIMARY) { saveSnippetForm() },
-            weightLp(1f, marginEnd = dp(6))
-        )
-        btnRow.addView(
-            createActionButton(context, "取消", ButtonRole.TONAL) { closeSnippetForm() },
-            weightLp(0.75f)
-        )
-        form.addView(btnRow, matchWrapLp())
-
-        return form
-    }
-
-    private fun buildHistoryPage(context: Context): LinearLayout {
-        val page = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-        }
-
-        val actionBar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        actionBar.addView(
-            createActionButton(context, "立即采集", ButtonRole.PRIMARY) { captureClipboardNow() },
-            weightLp(1f, marginEnd = dp(6))
-        )
-        actionBar.addView(
-            createActionButton(context, "清空非置顶", ButtonRole.ERROR) { clearUnpinnedHistory() },
-            weightLp(1f)
-        )
-        page.addView(actionBar, matchWrapLp(bottom = dp(8)))
-
-        val scroll = ScrollView(context).apply {
-            isFillViewport = true
-            overScrollMode = View.OVER_SCROLL_NEVER
-        }
-        val cardsBox = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        historyCardsContainer = cardsBox
-        scroll.addView(cardsBox)
-        page.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        return page
-    }
-
-    private fun switchTab(tab: Tab) {
-        if (currentTab != tab) {
-            hideKeyboard()
-            if (tab == Tab.HISTORY) {
-                closeAllInlineForms()
+    @Composable
+    private fun SegmentedTabBar(
+        currentTab: Tab,
+        historyCount: Int,
+        onSelectTab: (Tab) -> Unit
+    ) {
+        val colorScheme = MaterialTheme.colorScheme
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.6f))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SegmentedTabButton(
+                    label = "常用短语",
+                    selected = currentTab == Tab.SNIPPETS,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectTab(Tab.SNIPPETS) }
+                )
+                SegmentedTabButton(
+                    label = "剪贴板历史 ($historyCount)",
+                    selected = currentTab == Tab.HISTORY,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectTab(Tab.HISTORY) }
+                )
             }
         }
-        currentTab = tab
-        updateTabUI()
-        if (tab == Tab.SNIPPETS) {
-            renderCategoryBar()
-            renderSnippetCards()
-        } else {
-            historyItems = store?.loadHistory().orEmpty()
-            updateHistoryTabTitle()
-            renderHistoryCards()
+    }
+
+    @Composable
+    private fun SegmentedTabButton(
+        label: String,
+        selected: Boolean,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit
+    ) {
+        val colorScheme = MaterialTheme.colorScheme
+        val bgColor by animateColorAsState(
+            targetValue = if (selected) colorScheme.primary else Color.Transparent,
+            animationSpec = tween(160),
+            label = "snippets_seg_bg"
+        )
+        val fgColor by animateColorAsState(
+            targetValue = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
+            animationSpec = tween(160),
+            label = "snippets_seg_fg"
+        )
+
+        Surface(
+            onClick = onClick,
+            modifier = modifier,
+            shape = RoundedCornerShape(11.dp),
+            color = bgColor,
+            contentColor = fgColor
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 12.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 
-    private fun updateTabUI() {
-        snippetsPage?.visibility = if (currentTab == Tab.SNIPPETS) View.VISIBLE else View.GONE
-        historyPage?.visibility = if (currentTab == Tab.HISTORY) View.VISIBLE else View.GONE
-        updateHistoryTabTitle()
-        updateTabStyles()
-    }
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    private fun SnippetsTabContent(
+        host: OverlayHostContext,
+        snippetsListState: androidx.compose.foundation.lazy.LazyListState,
+        onCopySnippet: (SnippetItem) -> Unit,
+        onLongPressCategory: (SnippetCategory) -> Unit,
+        onLongPressSnippet: (SnippetItem) -> Unit,
+        onHideKeyboard: () -> Unit,
+        onScrollToForm: () -> Unit
+    ) {
+        val colorScheme = MaterialTheme.colorScheme
+        val categoryNameMap = categories.associate { it.id to it.name }
+        val managingCat = categories.firstOrNull { it.id == managingCategoryId }
+        var lastManagedCat by remember { mutableStateOf<SnippetCategory?>(null) }
+        if (managingCat != null) {
+            lastManagedCat = managingCat
+        }
 
-    private fun updateHistoryTabTitle() {
-        historyTabBtn?.text = "剪贴板历史 (${historyItems.size})"
-    }
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 1. Horizontal category FilterChip bar
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = selectedCategoryId == null,
+                        onClick = {
+                            selectedCategoryId = null
+                            expandedSnippetId = null
+                            reloadSnippets()
+                        },
+                        label = {
+                            Text(
+                                text = "全部",
+                                fontSize = 11.5.sp,
+                                fontWeight = if (selectedCategoryId == null) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        },
+                        modifier = Modifier.height(30.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = colorScheme.primaryContainer,
+                            selectedLabelColor = colorScheme.onPrimaryContainer,
+                            containerColor = colorScheme.surfaceContainerHigh,
+                            labelColor = colorScheme.onSurfaceVariant
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selectedCategoryId == null,
+                            borderColor = colorScheme.outlineVariant.copy(alpha = 0.7f),
+                            selectedBorderColor = colorScheme.primary
+                        )
+                    )
 
-    private fun updateTabStyles() {
-        val c = colors ?: return
-        styleSegmentTab(snippetsTabBtn, currentTab == Tab.SNIPPETS, c)
-        styleSegmentTab(historyTabBtn, currentTab == Tab.HISTORY, c)
-    }
+                    categories.forEach { cat ->
+                        val isSelected = selectedCategoryId == cat.id
+                        val isManaging = managingCategoryId == cat.id
+                        val chipShape = RoundedCornerShape(10.dp)
+                        val chipBg = when {
+                            isSelected -> colorScheme.primaryContainer
+                            isManaging -> colorScheme.secondaryContainer
+                            else -> colorScheme.surfaceContainerHigh
+                        }
+                        val chipFg = when {
+                            isSelected -> colorScheme.onPrimaryContainer
+                            isManaging -> colorScheme.onSecondaryContainer
+                            else -> colorScheme.onSurfaceVariant
+                        }
+                        val chipBorder = when {
+                            isManaging -> BorderStroke(1.dp, colorScheme.secondary)
+                            isSelected -> BorderStroke(1.dp, colorScheme.primary)
+                            else -> BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.7f))
+                        }
 
-    private fun styleSegmentTab(tab: TextView?, active: Boolean, c: MonetColors) {
-        tab ?: return
-        tab.setTextColor(if (active) c.onPrimary else c.onSurfaceVariant)
-        tab.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-        tab.background = GradientDrawable().apply {
-            setColor(if (active) c.primary else android.graphics.Color.TRANSPARENT)
-            cornerRadius = 8f * density
+                        Surface(
+                            modifier = Modifier
+                                .height(30.dp)
+                                .clip(chipShape)
+                                .combinedClickable(
+                                    onClick = {
+                                        selectedCategoryId = cat.id
+                                        expandedSnippetId = null
+                                        reloadSnippets()
+                                    },
+                                    onLongClick = { onLongPressCategory(cat) }
+                                ),
+                            shape = chipShape,
+                            color = chipBg,
+                            contentColor = chipFg,
+                            border = chipBorder
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 11.dp)
+                            ) {
+                                Text(
+                                    text = cat.name,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (isSelected || isManaging) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    // "+ 分类" button
+                    Surface(
+                        onClick = {
+                            if (showAddCategory) {
+                                closeAddCategoryRow(onHideKeyboard)
+                            } else {
+                                managingCategoryId = null
+                                renameCategoryText = ""
+                                newCategoryText = ""
+                                showAddCategory = true
+                            }
+                        },
+                        modifier = Modifier.height(30.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (showAddCategory) {
+                            colorScheme.secondary
+                        } else {
+                            colorScheme.secondaryContainer.copy(alpha = 0.75f)
+                        },
+                        contentColor = if (showAddCategory) {
+                            colorScheme.onSecondary
+                        } else {
+                            colorScheme.secondary
+                        },
+                        border = BorderStroke(1.dp, colorScheme.secondary)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "分类",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Inline add-category bar
+            AnimatedVisibility(
+                visible = showAddCategory,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, colorScheme.primary)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = newCategoryText,
+                            onValueChange = { newCategoryText = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            textStyle = TextStyle(fontSize = 12.sp),
+                            placeholder = { Text("新分类名称", fontSize = 12.sp) },
+                            shape = RoundedCornerShape(10.dp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = { submitAddCategory(host, onHideKeyboard) }
+                            ),
+                            colors = compactTextFieldColors()
+                        )
+                        Button(
+                            onClick = { submitAddCategory(host, onHideKeyboard) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.heightIn(min = 34.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("添加", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                        }
+                        FilledTonalButton(
+                            onClick = { closeAddCategoryRow(onHideKeyboard) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.heightIn(min = 34.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("取消", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            }
+
+            // Inline manage-category card (long-press on category chip)
+            AnimatedVisibility(
+                visible = managingCat != null,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                val displayCat = managingCat ?: lastManagedCat
+                if (displayCat != null) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, colorScheme.secondary)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "管理分类：${displayCat.name}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colorScheme.secondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            OutlinedTextField(
+                                value = renameCategoryText,
+                                onValueChange = { renameCategoryText = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                textStyle = TextStyle(fontSize = 12.sp),
+                                placeholder = { Text("输入新的分类名称", fontSize = 12.sp) },
+                                shape = RoundedCornerShape(10.dp),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(
+                                    onDone = { submitRenameCategory(host, onHideKeyboard) }
+                                ),
+                                colors = compactTextFieldColors()
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Button(
+                                    onClick = { submitRenameCategory(host, onHideKeyboard) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 34.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("重命名", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                                }
+                                FilledTonalButton(
+                                    onClick = { submitDeleteCategory(host, onHideKeyboard) },
+                                    modifier = Modifier
+                                        .weight(0.9f)
+                                        .heightIn(min = 34.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = colorScheme.errorContainer,
+                                        contentColor = colorScheme.onErrorContainer
+                                    )
+                                ) {
+                                    Text("删除", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                                }
+                                TextButton(
+                                    onClick = { closeManageCategoryBar(onHideKeyboard) },
+                                    modifier = Modifier
+                                        .weight(0.8f)
+                                        .heightIn(min = 34.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("取消", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // 2. Action bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "点击复制 · 长按管理",
+                    fontSize = 11.sp,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Button(
+                    onClick = {
+                        openSnippetFormForAdd()
+                        onScrollToForm()
+                    },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.heightIn(min = 32.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("新增短语", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // 3 & 4. Inline add/edit form + Snippet cards LazyColumn
+            LazyColumn(
+                state = snippetsListState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+                contentPadding = PaddingValues(bottom = 2.dp)
+            ) {
+                item(key = "snippet_inline_form") {
+                    AnimatedVisibility(
+                        visible = showSnippetForm,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        SnippetInlineFormCard(
+                            onSave = { saveSnippetForm(host, onHideKeyboard) },
+                            onCancel = { closeSnippetForm(onHideKeyboard) }
+                        )
+                    }
+                }
+
+                if (snippets.isEmpty()) {
+                    item(key = "snippets_empty") {
+                        Text(
+                            text = "暂无短语，点击“+ 新增短语”创建",
+                            fontSize = 12.sp,
+                            color = colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 24.dp)
+                        )
+                    }
+                } else {
+                    items(items = snippets, key = { it.id }) { item ->
+                        SnippetCard(
+                            item = item,
+                            categoryName = categoryNameMap[item.categoryId],
+                            isExpanded = expandedSnippetId == item.id,
+                            onClick = { onCopySnippet(item) },
+                            onLongClick = { onLongPressSnippet(item) },
+                            onTogglePin = {
+                                if (store?.toggleSnippetPin(item.id) == true) {
+                                    expandedSnippetId = null
+                                    reloadSnippets()
+                                    host.showToast(if (item.pinned) "已取消置顶" else "已置顶：${item.title}")
+                                }
+                            },
+                            onEdit = {
+                                openSnippetFormForEdit(item)
+                                onScrollToForm()
+                            },
+                            onDelete = {
+                                if (store?.deleteSnippet(item.id) == true) {
+                                    if (editingSnippetId == item.id) {
+                                        closeSnippetForm(onHideKeyboard)
+                                    }
+                                    expandedSnippetId = null
+                                    reloadSnippets()
+                                    host.showToast("已删除：${item.title}")
+                                }
+                            }
+                        )
+                    }
+                }
+            }
         }
     }
+
+    @Composable
+    private fun SnippetInlineFormCard(
+        onSave: () -> Unit,
+        onCancel: () -> Unit
+    ) {
+        val colorScheme = MaterialTheme.colorScheme
+        val options = listOf(SnippetCategory(id = "", name = "未分类")) + categories
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, colorScheme.primary)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = if (editingSnippetId == null) "新增短语" else "编辑短语",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.primary
+                )
+
+                Text(
+                    text = "标题",
+                    fontSize = 11.sp,
+                    color = colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = snippetTitleText,
+                    onValueChange = { snippetTitleText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 12.sp),
+                    placeholder = { Text("例如：常用收货地址", fontSize = 12.sp) },
+                    shape = RoundedCornerShape(10.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    colors = compactTextFieldColors()
+                )
+
+                Text(
+                    text = "分类",
+                    fontSize = 11.sp,
+                    color = colorScheme.onSurfaceVariant
+                )
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        options.forEach { cat ->
+                            val selected = formCategoryId == cat.id
+                            FilterChip(
+                                selected = selected,
+                                onClick = { formCategoryId = cat.id },
+                                label = {
+                                    Text(
+                                        text = cat.name,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1
+                                    )
+                                },
+                                modifier = Modifier.height(28.dp),
+                                shape = RoundedCornerShape(9.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = colorScheme.primaryContainer,
+                                    selectedLabelColor = colorScheme.onPrimaryContainer,
+                                    containerColor = colorScheme.surface,
+                                    labelColor = colorScheme.onSurfaceVariant
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = colorScheme.outlineVariant,
+                                    selectedBorderColor = colorScheme.primary
+                                )
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = "内容",
+                    fontSize = 11.sp,
+                    color = colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = snippetContentText,
+                    onValueChange = { snippetContentText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 5,
+                    textStyle = TextStyle(fontSize = 12.sp),
+                    placeholder = { Text("输入要快速复制的短语或模板...", fontSize = 12.sp) },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = compactTextFieldColors()
+                )
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Button(
+                        onClick = onSave,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 34.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("保存", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
+                    FilledTonalButton(
+                        onClick = onCancel,
+                        modifier = Modifier
+                            .weight(0.75f)
+                            .heightIn(min = 34.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("取消", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    private fun SnippetCard(
+        item: SnippetItem,
+        categoryName: String?,
+        isExpanded: Boolean,
+        onClick: () -> Unit,
+        onLongClick: () -> Unit,
+        onTogglePin: () -> Unit,
+        onEdit: () -> Unit,
+        onDelete: () -> Unit
+    ) {
+        val colorScheme = MaterialTheme.colorScheme
+        val cardShape = RoundedCornerShape(14.dp)
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick
+                ),
+            shape = cardShape,
+            color = colorScheme.surfaceContainer,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (isExpanded) colorScheme.primary else colorScheme.outlineVariant.copy(alpha = 0.65f)
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 11.dp, vertical = 9.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (item.pinned) {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = "置顶",
+                            tint = colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+
+                    Text(
+                        text = item.title,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    val tagText = categoryName ?: "未分类"
+                    val tagBg = if (categoryName != null) colorScheme.secondaryContainer else colorScheme.surfaceVariant
+                    val tagFg = if (categoryName != null) colorScheme.onSecondaryContainer else colorScheme.onSurfaceVariant
+
+                    Surface(
+                        shape = RoundedCornerShape(7.dp),
+                        color = tagBg,
+                        contentColor = tagFg
+                    ) {
+                        Text(
+                            text = tagText,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = item.content,
+                    fontSize = 11.5.sp,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                AnimatedVisibility(
+                    visible = isExpanded,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        InlineCardActionPill(
+                            label = if (item.pinned) "取消置顶" else "置顶",
+                            icon = Icons.Rounded.Star,
+                            containerColor = colorScheme.primaryContainer,
+                            contentColor = colorScheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1.1f),
+                            onClick = onTogglePin
+                        )
+                        InlineCardActionPill(
+                            label = "编辑",
+                            icon = Icons.Rounded.Edit,
+                            containerColor = colorScheme.secondaryContainer,
+                            contentColor = colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(0.9f),
+                            onClick = onEdit
+                        )
+                        InlineCardActionPill(
+                            label = "删除",
+                            icon = Icons.Rounded.Delete,
+                            containerColor = colorScheme.errorContainer,
+                            contentColor = colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(0.9f),
+                            onClick = onDelete
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun HistoryTabContent(
+        host: OverlayHostContext,
+        onCopyHistory: (ClipboardHistoryItem) -> Unit,
+        onLongPressHistory: (ClipboardHistoryItem) -> Unit,
+        onSaveAsSnippet: (ClipboardHistoryItem) -> Unit,
+        colorSchemePrimary: Color
+    ) {
+        val colorScheme = MaterialTheme.colorScheme
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = { captureClipboardNow(host) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 34.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("立即采集", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                }
+                FilledTonalButton(
+                    onClick = { clearUnpinnedHistory(host) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 34.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colorScheme.errorContainer,
+                        contentColor = colorScheme.onErrorContainer
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Delete,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("清空非置顶", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+                contentPadding = PaddingValues(bottom = 2.dp)
+            ) {
+                if (historyItems.isEmpty()) {
+                    item(key = "history_empty") {
+                        Text(
+                            text = "暂无剪贴板历史，点击“立即采集”或切回面板自动记录",
+                            fontSize = 12.sp,
+                            color = colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 24.dp)
+                        )
+                    }
+                } else {
+                    items(items = historyItems, key = { it.id }) { item ->
+                        HistoryCard(
+                            item = item,
+                            isExpanded = expandedHistoryId == item.id,
+                            primaryColor = colorSchemePrimary,
+                            onClick = { onCopyHistory(item) },
+                            onLongClick = { onLongPressHistory(item) },
+                            onTogglePin = {
+                                if (store?.toggleHistoryPin(item.id) == true) {
+                                    expandedHistoryId = null
+                                    historyItems = store?.loadHistory().orEmpty()
+                                    host.showToast(if (item.pinned) "已取消置顶" else "已置顶该条历史")
+                                }
+                            },
+                            onSaveAsSnippet = { onSaveAsSnippet(item) },
+                            onDelete = {
+                                if (store?.deleteHistory(item.id) == true) {
+                                    expandedHistoryId = null
+                                    historyItems = store?.loadHistory().orEmpty()
+                                    host.showToast("已删除该条历史")
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    private fun HistoryCard(
+        item: ClipboardHistoryItem,
+        isExpanded: Boolean,
+        primaryColor: Color,
+        onClick: () -> Unit,
+        onLongClick: () -> Unit,
+        onTogglePin: () -> Unit,
+        onSaveAsSnippet: () -> Unit,
+        onDelete: () -> Unit
+    ) {
+        val colorScheme = MaterialTheme.colorScheme
+        val cardShape = RoundedCornerShape(14.dp)
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick
+                ),
+            shape = cardShape,
+            color = colorScheme.surfaceContainer,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (isExpanded) primaryColor else colorScheme.outlineVariant.copy(alpha = 0.65f)
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 11.dp, vertical = 9.dp)
+            ) {
+                Text(
+                    text = item.content,
+                    fontSize = 12.sp,
+                    color = colorScheme.onSurface,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(5.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (item.pinned) {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = null,
+                            tint = colorScheme.primary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Text(
+                            text = "置顶",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.primary,
+                            maxLines = 1
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+
+                    Text(
+                        text = "${item.content.length} 字符 · ${formatRelativeTime(item.capturedAt)}",
+                        fontSize = 10.sp,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = isExpanded,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        InlineCardActionPill(
+                            label = if (item.pinned) "取消置顶" else "置顶",
+                            icon = Icons.Rounded.Star,
+                            containerColor = colorScheme.primaryContainer,
+                            contentColor = colorScheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1f),
+                            onClick = onTogglePin
+                        )
+                        InlineCardActionPill(
+                            label = "存为短语",
+                            icon = Icons.Rounded.Add,
+                            containerColor = colorScheme.secondaryContainer,
+                            contentColor = colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1.1f),
+                            onClick = onSaveAsSnippet
+                        )
+                        InlineCardActionPill(
+                            label = "删除",
+                            icon = Icons.Rounded.Delete,
+                            containerColor = colorScheme.errorContainer,
+                            contentColor = colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(0.85f),
+                            onClick = onDelete
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun InlineCardActionPill(
+        label: String,
+        icon: ImageVector,
+        containerColor: Color,
+        contentColor: Color,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit
+    ) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier,
+            shape = RoundedCornerShape(9.dp),
+            color = containerColor,
+            contentColor = contentColor
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(12.dp)
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                    text = label,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun compactTextFieldColors() = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = MaterialTheme.colorScheme.surface,
+        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+        focusedBorderColor = MaterialTheme.colorScheme.primary,
+        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+        focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+    )
 
     private fun reloadAllData() {
         val currentStore = store ?: return
-        categories = currentStore.loadCategories()
-        if (selectedCategoryId != null && categories.none { it.id == selectedCategoryId }) {
+        val loadedCategories = currentStore.loadCategories()
+        categories = loadedCategories
+        if (selectedCategoryId != null && loadedCategories.none { it.id == selectedCategoryId }) {
             selectedCategoryId = null
         }
         snippets = currentStore.loadSnippets(selectedCategoryId)
@@ -512,207 +1320,66 @@ class SnippetsModule : OverlayModule {
 
     private fun reloadSnippets() {
         snippets = store?.loadSnippets(selectedCategoryId).orEmpty()
-        renderSnippetCards()
     }
 
-    private fun renderCategoryBar() {
-        val row = categoryChipsRow ?: return
-        val context = appContextRef ?: return
-        val c = colors ?: MonetTheme.resolve(context)
-        row.removeAllViews()
-
-        // "全部" chip
-        row.addView(
-            createCategoryChip(
-                context = context,
-                label = "全部",
-                active = selectedCategoryId == null,
-                managing = false,
-                c = c,
-                onClick = {
-                    selectedCategoryId = null
-                    expandedSnippetId = null
-                    renderCategoryBar()
-                    reloadSnippets()
-                }
-            ),
-            pillLp()
-        )
-
-        // Category chips
-        categories.forEach { cat ->
-            val isSelected = selectedCategoryId == cat.id
-            val isManaging = managingCategoryId == cat.id && manageCategoryBar?.visibility == View.VISIBLE
-            row.addView(
-                createCategoryChip(
-                    context = context,
-                    label = cat.name,
-                    active = isSelected,
-                    managing = isManaging,
-                    c = c,
-                    onClick = {
-                        selectedCategoryId = cat.id
-                        expandedSnippetId = null
-                        renderCategoryBar()
-                        reloadSnippets()
-                    },
-                    onLongClick = {
-                        toggleManageCategoryBar(cat)
-                    }
-                ),
-                pillLp()
-            )
-        }
-
-        // "+ 分类" button
-        val addCatOpen = addCategoryRow?.visibility == View.VISIBLE
-        val addChip = TextView(context).apply {
-            text = "+ 分类"
-            setTextColor(if (addCatOpen) c.onSecondary else c.secondary)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(dp(9), dp(5), dp(9), dp(5))
-            background = GradientDrawable().apply {
-                setColor(if (addCatOpen) c.secondary else MonetTheme.withAlpha(c.secondaryContainer, 180))
-                cornerRadius = 11f * density
-                setStroke(dp(1), c.secondary)
-            }
-            setOnClickListener { toggleAddCategoryRow() }
-        }
-        row.addView(addChip, pillLp(marginEnd = 0))
+    private fun closeAddCategoryRow(onHideKeyboard: () -> Unit) {
+        showAddCategory = false
+        newCategoryText = ""
+        onHideKeyboard()
     }
 
-    private fun createCategoryChip(
-        context: Context,
-        label: String,
-        active: Boolean,
-        managing: Boolean,
-        c: MonetColors,
-        onClick: () -> Unit,
-        onLongClick: (() -> Unit)? = null
-    ): TextView {
-        return TextView(context).apply {
-            text = label
-            setTextColor(
-                when {
-                    active -> c.onPrimaryContainer
-                    managing -> c.onSecondaryContainer
-                    else -> c.onSurfaceVariant
-                }
-            )
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-            setPadding(dp(9), dp(5), dp(9), dp(5))
-            background = GradientDrawable().apply {
-                setColor(
-                    when {
-                        active -> c.primaryContainer
-                        managing -> c.secondaryContainer
-                        else -> c.surfaceContainerHigh
-                    }
-                )
-                cornerRadius = 11f * density
-                when {
-                    managing -> setStroke(dp(1), c.secondary)
-                    active -> setStroke(dp(1), c.primary)
-                }
-            }
-            setOnClickListener { onClick() }
-            if (onLongClick != null) {
-                setOnLongClickListener {
-                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    onLongClick()
-                    true
-                }
-            }
-        }
-    }
-
-    private fun toggleAddCategoryRow() {
-        val bar = addCategoryRow ?: return
-        if (bar.visibility == View.VISIBLE) {
-            closeAddCategoryRow()
-        } else {
-            closeManageCategoryBar()
-            newCategoryEdit?.setText("")
-            bar.visibility = View.VISIBLE
-            renderCategoryBar()
-            bar.post { newCategoryEdit?.requestFocus() }
-        }
-    }
-
-    private fun closeAddCategoryRow() {
-        addCategoryRow?.visibility = View.GONE
-        newCategoryEdit?.setText("")
-        hideKeyboard()
-        renderCategoryBar()
-    }
-
-    private fun submitAddCategory() {
-        val name = newCategoryEdit?.text?.toString().orEmpty()
+    private fun submitAddCategory(host: OverlayHostContext, onHideKeyboard: () -> Unit) {
         val currentStore = store ?: return
-        val created = currentStore.addCategory(name)
+        val created = currentStore.addCategory(newCategoryText)
         if (created == null) {
-            host?.showToast("分类名不能为空或与现有分类重复")
+            host.showToast("分类名不能为空或与现有分类重复")
             return
         }
-        closeAddCategoryRow()
+        closeAddCategoryRow(onHideKeyboard)
         categories = currentStore.loadCategories()
         selectedCategoryId = created.id
-        renderCategoryBar()
-        renderFormCategoryChips()
         reloadSnippets()
-        host?.showToast("已添加分类：${created.name}")
+        host.showToast("已添加分类：${created.name}")
     }
 
     private fun toggleManageCategoryBar(cat: SnippetCategory) {
-        val bar = manageCategoryBar ?: return
-        if (bar.visibility == View.VISIBLE && managingCategoryId == cat.id) {
-            closeManageCategoryBar()
+        if (managingCategoryId == cat.id) {
+            managingCategoryId = null
+            renameCategoryText = ""
             return
         }
-        closeAddCategoryRow()
+        showAddCategory = false
+        newCategoryText = ""
         managingCategoryId = cat.id
-        manageCategoryLabel?.text = "管理分类：${cat.name}"
-        renameCategoryEdit?.setText(cat.name)
-        bar.visibility = View.VISIBLE
-        renderCategoryBar()
-        bar.post {
-            renameCategoryEdit?.requestFocus()
-            renameCategoryEdit?.setSelection(cat.name.length)
-        }
+        renameCategoryText = cat.name
     }
 
-    private fun closeManageCategoryBar() {
+    private fun closeManageCategoryBar(onHideKeyboard: () -> Unit) {
         managingCategoryId = null
-        manageCategoryBar?.visibility = View.GONE
-        renameCategoryEdit?.setText("")
-        hideKeyboard()
-        renderCategoryBar()
+        renameCategoryText = ""
+        onHideKeyboard()
     }
 
-    private fun submitRenameCategory() {
+    private fun submitRenameCategory(host: OverlayHostContext, onHideKeyboard: () -> Unit) {
         val catId = managingCategoryId ?: return
-        val newName = renameCategoryEdit?.text?.toString().orEmpty()
         val currentStore = store ?: return
+        val newName = renameCategoryText
         if (!currentStore.renameCategory(catId, newName)) {
-            host?.showToast("重命名失败：名称不能为空或重复")
+            host.showToast("重命名失败：名称不能为空或重复")
             return
         }
-        closeManageCategoryBar()
+        closeManageCategoryBar(onHideKeyboard)
         categories = currentStore.loadCategories()
-        renderCategoryBar()
-        renderFormCategoryChips()
         reloadSnippets()
-        host?.showToast("已重命名分类：${newName.trim()}")
+        host.showToast("已重命名分类：${newName.trim()}")
     }
 
-    private fun submitDeleteCategory() {
+    private fun submitDeleteCategory(host: OverlayHostContext, onHideKeyboard: () -> Unit) {
         val catId = managingCategoryId ?: return
         val currentStore = store ?: return
         val catName = categories.firstOrNull { it.id == catId }?.name.orEmpty()
         if (!currentStore.deleteCategory(catId)) {
-            closeManageCategoryBar()
+            closeManageCategoryBar(onHideKeyboard)
             return
         }
         if (selectedCategoryId == catId) {
@@ -721,104 +1388,64 @@ class SnippetsModule : OverlayModule {
         if (formCategoryId == catId) {
             formCategoryId = ""
         }
-        closeManageCategoryBar()
+        closeManageCategoryBar(onHideKeyboard)
         categories = currentStore.loadCategories()
-        renderCategoryBar()
-        renderFormCategoryChips()
         reloadSnippets()
-        host?.showToast("已删除分类：$catName（短语已移至未分类）")
-    }
-
-    private fun renderFormCategoryChips() {
-        val row = formCategoryChipsRow ?: return
-        val context = appContextRef ?: return
-        val c = colors ?: MonetTheme.resolve(context)
-        row.removeAllViews()
-
-        val options = listOf(SnippetCategory(id = "", name = "未分类")) + categories
-        options.forEachIndexed { idx, cat ->
-            val active = formCategoryId == cat.id
-            val chip = TextView(context).apply {
-                text = cat.name
-                setTextColor(if (active) c.onPrimaryContainer else c.onSurfaceVariant)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-                setPadding(dp(9), dp(5), dp(9), dp(5))
-                background = GradientDrawable().apply {
-                    setColor(if (active) c.primaryContainer else c.surface)
-                    cornerRadius = 9f * density
-                    setStroke(dp(1), if (active) c.primary else c.outlineVariant)
-                }
-                setOnClickListener {
-                    formCategoryId = cat.id
-                    renderFormCategoryChips()
-                }
-            }
-            row.addView(chip, pillLp(marginEnd = if (idx < options.lastIndex) dp(5) else 0))
-        }
+        host.showToast("已删除分类：$catName（短语已移至未分类）")
     }
 
     private fun openSnippetFormForAdd(prefillContent: String = "") {
-        closeAddCategoryRow()
-        closeManageCategoryBar()
+        showAddCategory = false
+        newCategoryText = ""
+        managingCategoryId = null
+        renameCategoryText = ""
         editingSnippetId = null
         expandedSnippetId = null
-        snippetFormTitleView?.text = "新增短语"
-        snippetTitleEdit?.setText("")
-        snippetContentEdit?.setText(prefillContent)
+        snippetTitleText = ""
+        snippetContentText = prefillContent
         formCategoryId = selectedCategoryId ?: ""
-        showSnippetForm(focusContentFirst = false)
+        showSnippetForm = true
+        formScrollTrigger++
     }
 
     private fun openSnippetFormForEdit(item: SnippetItem) {
-        closeAddCategoryRow()
-        closeManageCategoryBar()
+        showAddCategory = false
+        newCategoryText = ""
+        managingCategoryId = null
+        renameCategoryText = ""
         editingSnippetId = item.id
         expandedSnippetId = null
-        snippetFormTitleView?.text = "编辑短语"
-        snippetTitleEdit?.setText(item.title)
-        snippetContentEdit?.setText(item.content)
+        snippetTitleText = item.title
+        snippetContentText = item.content
         formCategoryId = if (categories.any { it.id == item.categoryId }) item.categoryId else ""
-        showSnippetForm(focusContentFirst = false)
+        showSnippetForm = true
+        formScrollTrigger++
     }
 
-    private fun showSnippetForm(focusContentFirst: Boolean) {
-        renderFormCategoryChips()
-        snippetFormContainer?.visibility = View.VISIBLE
-        renderSnippetCards()
-        snippetsScrollView?.post {
-            snippetsScrollView?.smoothScrollTo(0, 0)
-            if (focusContentFirst) {
-                snippetContentEdit?.requestFocus()
-            } else {
-                snippetTitleEdit?.requestFocus()
-            }
-        }
-    }
-
-    private fun closeSnippetForm() {
+    private fun closeSnippetForm(onHideKeyboard: () -> Unit) {
         editingSnippetId = null
-        snippetFormContainer?.visibility = View.GONE
-        hideKeyboard()
+        showSnippetForm = false
+        onHideKeyboard()
     }
 
     private fun closeAllInlineForms() {
-        addCategoryRow?.visibility = View.GONE
-        manageCategoryBar?.visibility = View.GONE
+        showAddCategory = false
+        newCategoryText = ""
         managingCategoryId = null
-        snippetFormContainer?.visibility = View.GONE
+        renameCategoryText = ""
+        showSnippetForm = false
         editingSnippetId = null
     }
 
-    private fun saveSnippetForm() {
-        val cleanTitle = snippetTitleEdit?.text?.toString()?.trim().orEmpty()
-        val rawContent = snippetContentEdit?.text?.toString().orEmpty()
+    private fun saveSnippetForm(host: OverlayHostContext, onHideKeyboard: () -> Unit) {
+        val cleanTitle = snippetTitleText.trim()
+        val rawContent = snippetContentText
         if (cleanTitle.isEmpty()) {
-            host?.showToast("请输入短语标题")
+            host.showToast("请输入短语标题")
             return
         }
         if (rawContent.isBlank()) {
-            host?.showToast("请输入短语内容")
+            host.showToast("请输入短语内容")
             return
         }
 
@@ -826,349 +1453,42 @@ class SnippetsModule : OverlayModule {
         val editId = editingSnippetId
         if (editId == null) {
             currentStore.addSnippet(cleanTitle, rawContent, formCategoryId)
-            host?.showToast("已保存：$cleanTitle")
+            host.showToast("已保存：$cleanTitle")
         } else {
             if (!currentStore.updateSnippet(editId, cleanTitle, rawContent, formCategoryId)) {
                 currentStore.addSnippet(cleanTitle, rawContent, formCategoryId)
             }
-            host?.showToast("已更新：$cleanTitle")
+            host.showToast("已更新：$cleanTitle")
         }
 
-        closeSnippetForm()
+        closeSnippetForm(onHideKeyboard)
         reloadSnippets()
     }
 
-    private fun renderSnippetCards() {
-        val container = snippetCardsContainer ?: return
-        val context = appContextRef ?: return
-        val c = colors ?: MonetTheme.resolve(context)
-        container.removeAllViews()
-
-        if (snippets.isEmpty()) {
-            val emptyView = TextView(context).apply {
-                text = "暂无短语，点击“+ 新增短语”创建"
-                gravity = Gravity.CENTER
-                setTextColor(c.onSurfaceVariant)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setPadding(dp(12), dp(24), dp(12), dp(24))
-            }
-            container.addView(emptyView, matchWrapLp())
-            return
-        }
-
-        val categoryNameMap = categories.associate { it.id to it.name }
-        snippets.forEachIndexed { index, item ->
-            val card = buildSnippetCard(context, item, categoryNameMap[item.categoryId], c)
-            val bottomMargin = if (index < snippets.lastIndex) dp(7) else dp(2)
-            container.addView(card, matchWrapLp(bottom = bottomMargin))
-        }
-    }
-
-    private fun buildSnippetCard(
-        context: Context,
-        item: SnippetItem,
-        categoryName: String?,
-        c: MonetColors
-    ): View {
-        val isExpanded = expandedSnippetId == item.id
-
-        val card = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(9), dp(10), dp(9))
-            background = GradientDrawable().apply {
-                setColor(c.surfaceContainer)
-                cornerRadius = 12f * density
-                setStroke(dp(1), if (isExpanded) c.primary else c.outlineVariant)
-            }
-            setOnClickListener {
-                copyTextToClipboard(item.content)
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                host?.showToast("已复制：${item.title}")
-            }
-            setOnLongClickListener {
-                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                expandedSnippetId = if (isExpanded) null else item.id
-                renderSnippetCards()
-                true
-            }
-        }
-
-        val headerRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        if (item.pinned) {
-            val starView = TextView(context).apply {
-                text = "★"
-                setTextColor(c.primary)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setTypeface(null, Typeface.BOLD)
-            }
-            headerRow.addView(starView, wrapLp(marginEnd = dp(4)))
-        }
-
-        val titleView = TextView(context).apply {
-            text = item.title
-            setTextColor(c.onSurface)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTypeface(null, Typeface.BOLD)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        headerRow.addView(titleView, weightLp(1f, marginEnd = dp(6)))
-
-        val tagText = categoryName ?: "未分类"
-        val tagBg = if (categoryName != null) c.secondaryContainer else c.surfaceVariant
-        val tagFg = if (categoryName != null) c.onSecondaryContainer else c.onSurfaceVariant
-        val tagBadge = TextView(context).apply {
-            text = tagText
-            setTextColor(tagFg)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            setTypeface(null, Typeface.BOLD)
-            maxLines = 1
-            setPadding(dp(6), dp(2), dp(6), dp(2))
-            background = GradientDrawable().apply {
-                setColor(tagBg)
-                cornerRadius = 6f * density
-            }
-        }
-        headerRow.addView(tagBadge, wrapLp())
-        card.addView(headerRow, matchWrapLp())
-
-        val previewView = TextView(context).apply {
-            text = item.content
-            setTextColor(c.onSurfaceVariant)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        card.addView(previewView, matchWrapLp().apply { topMargin = dp(4) })
-
-        if (isExpanded) {
-            val actionBar = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-
-            val pinBtn = createInlineCardButton(
-                context = context,
-                label = if (item.pinned) "取消置顶" else "置顶",
-                bgColor = c.primaryContainer,
-                fgColor = c.onPrimaryContainer
-            ) {
-                if (store?.toggleSnippetPin(item.id) == true) {
-                    expandedSnippetId = null
-                    reloadSnippets()
-                    host?.showToast(if (item.pinned) "已取消置顶" else "已置顶：${item.title}")
-                }
-            }
-
-            val editBtn = createInlineCardButton(
-                context = context,
-                label = "编辑",
-                bgColor = c.secondaryContainer,
-                fgColor = c.onSecondaryContainer
-            ) {
-                openSnippetFormForEdit(item)
-            }
-
-            val deleteBtn = createInlineCardButton(
-                context = context,
-                label = "删除",
-                bgColor = c.errorContainer,
-                fgColor = c.onErrorContainer
-            ) {
-                if (store?.deleteSnippet(item.id) == true) {
-                    if (editingSnippetId == item.id) {
-                        closeSnippetForm()
-                    }
-                    expandedSnippetId = null
-                    reloadSnippets()
-                    host?.showToast("已删除：${item.title}")
-                }
-            }
-
-            actionBar.addView(pinBtn, weightLp(1.1f, marginEnd = dp(5)))
-            actionBar.addView(editBtn, weightLp(0.9f, marginEnd = dp(5)))
-            actionBar.addView(deleteBtn, weightLp(0.9f))
-            card.addView(actionBar, matchWrapLp().apply { topMargin = dp(8) })
-        }
-
-        return card
-    }
-
-    private fun renderHistoryCards() {
-        val container = historyCardsContainer ?: return
-        val context = appContextRef ?: return
-        val c = colors ?: MonetTheme.resolve(context)
-        container.removeAllViews()
-
-        if (historyItems.isEmpty()) {
-            val emptyView = TextView(context).apply {
-                text = "暂无剪贴板历史，点击“立即采集”或切回面板自动记录"
-                gravity = Gravity.CENTER
-                setTextColor(c.onSurfaceVariant)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setPadding(dp(12), dp(24), dp(12), dp(24))
-            }
-            container.addView(emptyView, matchWrapLp())
-            return
-        }
-
-        historyItems.forEachIndexed { index, item ->
-            val card = buildHistoryCard(context, item, c)
-            val bottomMargin = if (index < historyItems.lastIndex) dp(7) else dp(2)
-            container.addView(card, matchWrapLp(bottom = bottomMargin))
-        }
-    }
-
-    private fun buildHistoryCard(
-        context: Context,
-        item: ClipboardHistoryItem,
-        c: MonetColors
-    ): View {
-        val isExpanded = expandedHistoryId == item.id
-
-        val card = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(9), dp(10), dp(9))
-            background = GradientDrawable().apply {
-                setColor(c.surfaceContainer)
-                cornerRadius = 12f * density
-                setStroke(dp(1), if (isExpanded) c.primary else c.outlineVariant)
-            }
-            setOnClickListener {
-                copyTextToClipboard(item.content)
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                host?.showToast("已复制到剪贴板")
-            }
-            setOnLongClickListener {
-                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                expandedHistoryId = if (isExpanded) null else item.id
-                renderHistoryCards()
-                true
-            }
-        }
-
-        val contentView = TextView(context).apply {
-            text = item.content
-            setTextColor(c.onSurface)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            maxLines = 3
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        card.addView(contentView, matchWrapLp())
-
-        val metaRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        if (item.pinned) {
-            val pinTag = TextView(context).apply {
-                text = "★ 置顶"
-                setTextColor(c.primary)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                setTypeface(null, Typeface.BOLD)
-            }
-            metaRow.addView(pinTag, wrapLp(marginEnd = dp(6)))
-        }
-
-        val metaText = TextView(context).apply {
-            text = "${item.content.length} 字符 · ${formatRelativeTime(item.capturedAt)}"
-            setTextColor(c.onSurfaceVariant)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        metaRow.addView(metaText, weightLp(1f))
-        card.addView(metaRow, matchWrapLp().apply { topMargin = dp(5) })
-
-        if (isExpanded) {
-            val actionBar = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-
-            val pinBtn = createInlineCardButton(
-                context = context,
-                label = if (item.pinned) "取消置顶" else "置顶",
-                bgColor = c.primaryContainer,
-                fgColor = c.onPrimaryContainer
-            ) {
-                if (store?.toggleHistoryPin(item.id) == true) {
-                    expandedHistoryId = null
-                    historyItems = store?.loadHistory().orEmpty()
-                    updateHistoryTabTitle()
-                    renderHistoryCards()
-                    host?.showToast(if (item.pinned) "已取消置顶" else "已置顶该条历史")
-                }
-            }
-
-            val saveBtn = createInlineCardButton(
-                context = context,
-                label = "存为短语",
-                bgColor = c.secondaryContainer,
-                fgColor = c.onSecondaryContainer
-            ) {
-                expandedHistoryId = null
-                switchTab(Tab.SNIPPETS)
-                openSnippetFormForAdd(prefillContent = item.content)
-            }
-
-            val deleteBtn = createInlineCardButton(
-                context = context,
-                label = "删除",
-                bgColor = c.errorContainer,
-                fgColor = c.onErrorContainer
-            ) {
-                if (store?.deleteHistory(item.id) == true) {
-                    expandedHistoryId = null
-                    historyItems = store?.loadHistory().orEmpty()
-                    updateHistoryTabTitle()
-                    renderHistoryCards()
-                    host?.showToast("已删除该条历史")
-                }
-            }
-
-            actionBar.addView(pinBtn, weightLp(1f, marginEnd = dp(5)))
-            actionBar.addView(saveBtn, weightLp(1.1f, marginEnd = dp(5)))
-            actionBar.addView(deleteBtn, weightLp(0.8f))
-            card.addView(actionBar, matchWrapLp().apply { topMargin = dp(8) })
-        }
-
-        return card
-    }
-
-    private fun captureClipboardNow() {
+    private fun captureClipboardNow(host: OverlayHostContext) {
         val text = readClipboardText(silent = false) ?: return
         val currentStore = store ?: return
         val changed = currentStore.recordClipboard(text)
         historyItems = currentStore.loadHistory()
-        updateHistoryTabTitle()
-        renderHistoryCards()
-        host?.showToast(if (changed) "已采集剪贴板内容" else "该内容已在历史记录最新位置")
+        host.showToast(if (changed) "已采集剪贴板内容" else "该内容已在历史记录最新位置")
     }
 
-    private fun clearUnpinnedHistory() {
+    private fun clearUnpinnedHistory(host: OverlayHostContext) {
         val currentStore = store ?: return
         val removed = currentStore.clearUnpinnedHistory()
         expandedHistoryId = null
         historyItems = currentStore.loadHistory()
-        updateHistoryTabTitle()
-        renderHistoryCards()
         if (removed > 0) {
-            host?.showToast("已清空 $removed 条非置顶历史")
+            host.showToast("已清空 $removed 条非置顶历史")
         } else {
-            host?.showToast("没有可清空的非置顶历史")
+            host.showToast("没有可清空的非置顶历史")
         }
     }
 
     private fun readClipboardText(silent: Boolean): String? {
         val cm = clipboardManager ?: return null
         if (!cm.hasPrimaryClip()) {
-            if (!silent) host?.showToast("剪贴板为空或当前未获得读取焦点")
+            if (!silent) hostRef?.showToast("剪贴板为空或当前未获得读取焦点")
             return null
         }
         val desc = cm.primaryClipDescription
@@ -1181,13 +1501,13 @@ class SnippetsModule : OverlayModule {
         }
         // Skip image-only clipboard entries before accessing primaryClip to avoid cross-app URI reads.
         if (hasImageMime && !hasTextMime) {
-            if (!silent) host?.showToast("剪贴板为图片内容，已略过")
+            if (!silent) hostRef?.showToast("剪贴板为图片内容，已略过")
             return null
         }
 
         val clip = cm.primaryClip
         if (clip == null || clip.itemCount == 0) {
-            if (!silent) host?.showToast("剪贴板为空或当前未获得读取焦点")
+            if (!silent) hostRef?.showToast("剪贴板为空或当前未获得读取焦点")
             return null
         }
         val item = clip.getItemAt(0)
@@ -1200,7 +1520,7 @@ class SnippetsModule : OverlayModule {
                 } else {
                     "剪贴板中没有文本内容"
                 }
-                host?.showToast(msg)
+                hostRef?.showToast(msg)
             }
             return null
         }
@@ -1221,150 +1541,6 @@ class SnippetsModule : OverlayModule {
         val days = hours / 24L
         return "${days}天前"
     }
-
-    private fun hideKeyboard() {
-        val ctx = appContextRef ?: return
-        val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-        val focused = snippetsPage?.findFocus() ?: historyPage?.findFocus()
-        if (focused != null) {
-            imm?.hideSoftInputFromWindow(focused.windowToken, 0)
-            focused.clearFocus()
-        } else {
-            val fallback = snippetTitleEdit ?: newCategoryEdit ?: renameCategoryEdit
-            fallback?.windowToken?.let { token ->
-                imm?.hideSoftInputFromWindow(token, 0)
-            }
-        }
-    }
-
-    private fun createLabel(context: Context, text: String): TextView {
-        return TextView(context).apply {
-            this.text = text
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-        }.also { labels.add(it) }
-    }
-
-    private fun createSingleLineEditText(context: Context, hint: String): EditText {
-        return EditText(context).apply {
-            this.hint = hint
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            isSingleLine = true
-            setPadding(dp(9), dp(7), dp(9), dp(7))
-        }.also { editTexts.add(it) }
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun createMultiLineEditText(context: Context, hint: String, minLines: Int): EditText {
-        return EditText(context).apply {
-            this.hint = hint
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            this.minLines = minLines
-            maxLines = 5
-            gravity = Gravity.TOP or Gravity.START
-            isVerticalScrollBarEnabled = true
-            scrollBarStyle = View.SCROLLBARS_INSIDE_INSET
-            overScrollMode = View.OVER_SCROLL_ALWAYS
-            setPadding(dp(9), dp(7), dp(9), dp(7))
-            setOnTouchListener { v, event ->
-                val canScroll = v.canScrollVertically(1) || v.canScrollVertically(-1)
-                if (canScroll) {
-                    when (event.actionMasked) {
-                        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                            v.parent?.requestDisallowInterceptTouchEvent(true)
-                        }
-
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                            v.parent?.requestDisallowInterceptTouchEvent(false)
-                        }
-                    }
-                }
-                false
-            }
-        }.also { editTexts.add(it) }
-    }
-
-    private fun createActionButton(
-        context: Context,
-        label: String,
-        role: ButtonRole,
-        onClick: () -> Unit
-    ): TextView {
-        return TextView(context).apply {
-            text = label
-            gravity = Gravity.CENTER
-            maxLines = 1
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(9), dp(6), dp(9), dp(6))
-            setOnClickListener { onClick() }
-        }.also { themedButtons.add(it to role) }
-    }
-
-    private fun createInlineCardButton(
-        context: Context,
-        label: String,
-        bgColor: Int,
-        fgColor: Int,
-        onClick: () -> Unit
-    ): TextView {
-        return TextView(context).apply {
-            text = label
-            gravity = Gravity.CENTER
-            maxLines = 1
-            setTextColor(fgColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(dp(6), dp(6), dp(6), dp(6))
-            background = GradientDrawable().apply {
-                setColor(bgColor)
-                cornerRadius = 8f * density
-            }
-            setOnClickListener { onClick() }
-        }
-    }
-
-    private fun styleButton(btn: TextView, role: ButtonRole, c: MonetColors) {
-        val (bg, fg) = when (role) {
-            ButtonRole.PRIMARY -> c.primary to c.onPrimary
-            ButtonRole.SECONDARY -> c.secondary to c.onSecondary
-            ButtonRole.TONAL -> c.surfaceContainerHigh to c.onSurface
-            ButtonRole.ERROR -> c.errorContainer to c.onErrorContainer
-        }
-        btn.setTextColor(fg)
-        btn.background = GradientDrawable().apply {
-            setColor(bg)
-            cornerRadius = 9f * density
-        }
-    }
-
-    private fun pillLp(marginEnd: Int = dp(6)): LinearLayout.LayoutParams {
-        return LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { this.marginEnd = marginEnd }
-    }
-
-    private fun matchWrapLp(bottom: Int = 0): LinearLayout.LayoutParams {
-        return LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = bottom }
-    }
-
-    private fun wrapLp(marginEnd: Int = 0): LinearLayout.LayoutParams {
-        return LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { this.marginEnd = marginEnd }
-    }
-
-    private fun weightLp(weight: Float, marginEnd: Int = 0): LinearLayout.LayoutParams {
-        return LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight).apply {
-            this.marginEnd = marginEnd
-        }
-    }
-
-    private fun dp(value: Int): Int = (value * density).toInt()
 
     companion object {
         const val MODULE_ID = "snippets"

@@ -1,39 +1,86 @@
 package com.ouo.launcher.module.clipboard
 
-import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
-import android.text.InputType
-import android.text.TextUtils
-import android.util.TypedValue
-import android.view.Gravity
-import android.view.MotionEvent
-import android.view.View
-import android.view.inputmethod.InputMethodManager
-import android.widget.CheckBox
-import android.widget.EditText
-import android.widget.HorizontalScrollView
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ouo.launcher.core.ModuleRegistry
 import com.ouo.launcher.core.OverlayHostContext
 import com.ouo.launcher.core.OverlayModule
-import com.ouo.launcher.theme.MonetColors
-import com.ouo.launcher.theme.MonetTheme
 import java.util.concurrent.Executors
 import java.util.regex.Pattern
 
 /**
- * Floating clipboard text-processing module themed with Material You Monet colors.
+ * Floating clipboard text-processing module built with Jetpack Compose Material 3 (Material You).
  */
 class ClipboardToolModule : OverlayModule {
 
@@ -49,11 +96,7 @@ class ClipboardToolModule : OverlayModule {
         URL("URL")
     }
 
-    private enum class ButtonRole {
-        PRIMARY, SECONDARY, TONAL, ERROR
-    }
-
-    private var host: OverlayHostContext? = null
+    private var hostRef: OverlayHostContext? = null
     private var appContextRef: Context? = null
     private var clipboardManager: ClipboardManager? = null
     private var ruleStore: RegexRuleStore? = null
@@ -61,243 +104,62 @@ class ClipboardToolModule : OverlayModule {
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+
     @Volatile
     private var isRunningAsync = false
+    private var pendingAutoReadOnFocus = false
 
-    private var inputEdit: EditText? = null
-    private var outputEdit: EditText? = null
-    private var statusText: TextView? = null
-    private var lastStatusIsError: Boolean = false
+    private var inputText by mutableStateOf("")
+    private var outputText by mutableStateOf("")
+    private var statusMessage by mutableStateOf("就绪 · 切到此面板会自动尝试读取剪贴板")
+    private var statusIsError by mutableStateOf(false)
+    private var isLoading by mutableStateOf(false)
 
-    private var pipelineSection: View? = null
-    private var regexSection: View? = null
-    private var httpSection: View? = null
-    private var base64Section: View? = null
-    private var urlSection: View? = null
-    private val modeChips = LinkedHashMap<Mode, TextView>()
+    private var inputScrollResetTick by mutableIntStateOf(0)
+    private var outputScrollResetTick by mutableIntStateOf(0)
 
-    private var pipelineListContainer: LinearLayout? = null
-    private var httpUrlEdit: EditText? = null
-    private var httpHeadersEdit: EditText? = null
-    private var httpBodyEdit: EditText? = null
+    private var currentMode by mutableStateOf(Mode.PIPELINE)
+    private var pipelines by mutableStateOf<List<TextPipeline>>(emptyList())
+    private var customRules by mutableStateOf<List<CustomRegexRule>>(emptyList())
 
-    private var presetsRowView: LinearLayout? = null
-    private var addRuleForm: LinearLayout? = null
-    private var addFormHint: TextView? = null
-    private var newRuleNameEdit: EditText? = null
-    private var newRuleExtractCheck: CheckBox? = null
+    private var showAddRuleForm by mutableStateOf(false)
+    private var newRuleName by mutableStateOf("")
+    private var newRuleExtract by mutableStateOf(false)
 
-    private var regexPatternEdit: EditText? = null
-    private var regexReplaceEdit: EditText? = null
-    private var flagIgnoreCase: CheckBox? = null
-    private var flagMultiline: CheckBox? = null
-    private var flagDotAll: CheckBox? = null
-    private var base64UrlSafeCheck: CheckBox? = null
+    private var regexPattern by mutableStateOf("")
+    private var regexReplacement by mutableStateOf("")
+    private var flagIgnoreCase by mutableStateOf(false)
+    private var flagMultiline by mutableStateOf(false)
+    private var flagDotAll by mutableStateOf(false)
 
-    private val sectionBoxes = mutableListOf<View>()
-    private val labels = mutableListOf<TextView>()
-    private val editTexts = mutableListOf<EditText>()
-    private val checkBoxes = mutableListOf<CheckBox>()
-    private val themedButtons = mutableListOf<Pair<TextView, ButtonRole>>()
+    private var httpUrl by mutableStateOf("")
+    private var httpHeaders by mutableStateOf("")
+    private var httpBody by mutableStateOf("")
 
-    private var currentMode = Mode.PIPELINE
-    private var density = 1f
-    private var colors: MonetColors? = null
+    private var base64UrlSafe by mutableStateOf(false)
 
-    override fun createView(context: Context, host: OverlayHostContext): View {
-        this.host = host
-        this.appContextRef = context
-        this.clipboardManager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        this.ruleStore = RegexRuleStore(context)
-        this.pipelineStore = TextPipelineStore(context)
-        this.density = context.resources.displayMetrics.density
-        val palette = MonetTheme.resolve(context).also { colors = it }
-
-        sectionBoxes.clear()
-        labels.clear()
-        editTexts.clear()
-        checkBoxes.clear()
-        themedButtons.clear()
-        modeChips.clear()
-
-        val scroll = ScrollView(context).apply {
-            isFillViewport = true
+    private fun ensureDependencies(context: Context) {
+        if (appContextRef == null) {
+            appContextRef = context.applicationContext
         }
-
-        val container = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(18))
+        if (clipboardManager == null) {
+            clipboardManager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         }
-
-        // Top clipboard quick actions
-        val topActions = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        if (ruleStore == null) {
+            ruleStore = RegexRuleStore(context)
         }
-        topActions.addView(
-            createActionButton(context, "读取", ButtonRole.PRIMARY) { readClipboard(silent = false) },
-            weightLp(1f, marginEnd = dp(5))
-        )
-        topActions.addView(
-            createActionButton(context, "写回", ButtonRole.SECONDARY) { writeOutputToClipboard() },
-            weightLp(1f, marginEnd = dp(5))
-        )
-        topActions.addView(
-            createActionButton(context, "复用结果", ButtonRole.TONAL) { moveOutputToInput() },
-            weightLp(1.25f, marginEnd = dp(5))
-        )
-        topActions.addView(
-            createActionButton(context, "清空", ButtonRole.ERROR) {
-                inputEdit?.setText("")
-                outputEdit?.setText("")
-                showStatus("已清空", isError = false)
-            },
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
-
-        container.addView(topActions, matchWrapLp(bottom = dp(8)))
-
-        // Input box
-        container.addView(createLabel(context, "输入文本"), matchWrapLp(bottom = dp(3)))
-        val input = createMultiLineEditText(context, "点击“读取”或粘贴文本...", minLines = 2)
-        inputEdit = input
-        container.addView(input, matchWrapLp(bottom = dp(8)))
-
-        // Mode switcher tabs: Pipeline | Regex | HTTP | Base64 | URL
-        val modeScroll = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            isFillViewport = true
+        if (pipelineStore == null) {
+            pipelineStore = TextPipelineStore(context)
         }
-        val modeRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val modes = Mode.entries
-        modes.forEachIndexed { idx, mode ->
-            val chip = TextView(context).apply {
-                text = mode.label
-                gravity = Gravity.CENTER
-                maxLines = 1
-                isSingleLine = true
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setPadding(dp(9), dp(6), dp(9), dp(6))
-                setOnClickListener { switchMode(mode) }
-            }
-            modeChips[mode] = chip
-            modeRow.addView(
-                chip,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    marginEnd = if (idx < modes.lastIndex) dp(4) else 0
-                }
-            )
-        }
-        modeScroll.addView(modeRow)
-        container.addView(modeScroll, matchWrapLp(bottom = dp(8)))
-
-        // Mode-specific control sections
-        val pipelineBox = buildPipelineSection(context)
-        pipelineSection = pipelineBox
-        container.addView(pipelineBox, matchWrapLp(bottom = dp(8)))
-
-        val regexBox = buildRegexSection(context)
-        regexSection = regexBox
-        container.addView(regexBox, matchWrapLp(bottom = dp(8)))
-
-        val httpBox = buildHttpSection(context)
-        httpSection = httpBox
-        container.addView(httpBox, matchWrapLp(bottom = dp(8)))
-
-        val b64Box = buildBase64Section(context)
-        base64Section = b64Box
-        container.addView(b64Box, matchWrapLp(bottom = dp(8)))
-
-        val urlBox = buildUrlSection(context)
-        urlSection = urlBox
-        container.addView(urlBox, matchWrapLp(bottom = dp(8)))
-
-        // Status feedback
-        val status = TextView(context).apply {
-            text = "就绪 · 切到此面板会自动尝试读取剪贴板"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-        }
-        statusText = status
-        container.addView(status, matchWrapLp(bottom = dp(6)))
-
-        // Output box (selectable/copyable without popping up the soft keyboard)
-        container.addView(createLabel(context, "处理结果"), matchWrapLp(bottom = dp(3)))
-        val output = createMultiLineEditText(context, "处理结果将显示在这里...", minLines = 2).apply {
-            showSoftInputOnFocus = false
-            setOnFocusChangeListener { v, hasFocus ->
-                if (hasFocus) {
-                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                    imm?.hideSoftInputFromWindow(v.windowToken, 0)
-                }
-            }
-        }
-        outputEdit = output
-        container.addView(output, matchWrapLp(bottom = dp(6)))
-
-        scroll.addView(container)
-        switchMode(Mode.PIPELINE)
-        onThemeChanged(palette)
-        return scroll
     }
 
-    override fun onThemeChanged(colors: MonetColors) {
-        this.colors = colors
-
-        sectionBoxes.forEach { box ->
-            box.background = GradientDrawable().apply {
-                setColor(colors.surfaceContainer)
-                cornerRadius = 12f * density
-            }
-        }
-
-        addRuleForm?.background = GradientDrawable().apply {
-            setColor(colors.surfaceContainerHigh)
-            cornerRadius = 10f * density
-            setStroke(dp(1), colors.secondary)
-        }
-        addFormHint?.setTextColor(colors.secondary)
-
-        labels.forEach { it.setTextColor(colors.onSurfaceVariant) }
-
-        editTexts.forEach { edit ->
-            edit.setTextColor(colors.onSurface)
-            edit.setHintTextColor(colors.onSurfaceMuted)
-            edit.background = GradientDrawable().apply {
-                setColor(colors.surface)
-                cornerRadius = 9f * density
-                setStroke(dp(1), colors.outlineVariant)
-            }
-        }
-
-        val cbTint = ColorStateList.valueOf(colors.primary)
-        checkBoxes.forEach { cb ->
-            cb.setTextColor(colors.onSurface)
-            cb.buttonTintList = cbTint
-        }
-
-        themedButtons.forEach { (btn, role) ->
-            styleButton(btn, role, colors)
-        }
-
-        statusText?.setTextColor(if (lastStatusIsError) colors.error else colors.secondary)
-        updateModeChipStyles()
-        appContextRef?.let {
-            rebuildPresetsBar(it)
-            rebuildPipelineList(it)
-        }
+    private fun refreshStores() {
+        pipelines = pipelineStore?.loadAll().orEmpty()
+        customRules = ruleStore?.loadAll().orEmpty()
     }
 
     override fun onShow() {
-        appContextRef?.let { rebuildPipelineList(it) }
+        refreshStores()
     }
 
     override fun onDestroy() {
@@ -306,410 +168,1035 @@ class ClipboardToolModule : OverlayModule {
     }
 
     override fun onWindowFocusGained() {
-        val currentText = inputEdit?.text?.toString().orEmpty()
-        if (currentText.isEmpty()) {
+        if (clipboardManager == null) {
+            if (inputText.isEmpty()) {
+                pendingAutoReadOnFocus = true
+            }
+            return
+        }
+        if (inputText.isEmpty()) {
             readClipboard(silent = true)
         }
     }
 
-    private fun buildPipelineSection(context: Context): View {
-        val box = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-        }
-        sectionBoxes.add(box)
-
-        val headerRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        headerRow.addView(
-            createLabel(context, "点击执行 · 长按删除"),
-            weightLp(1f, marginEnd = dp(6))
-        )
-        val editBtn = createActionButton(context, "编辑流程", ButtonRole.SECONDARY) {
-            host?.dismissPanel()
-            val targetContext = appContextRef ?: context
-            val intent = Intent(targetContext, PipelineEditorActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            runCatching {
-                targetContext.startActivity(intent)
-            }.onFailure { err ->
-                showStatus("无法打开流程编辑器：${err.message ?: "未知错误"}", isError = true)
-            }
-        }.apply {
-            setPadding(dp(10), dp(5), dp(10), dp(5))
-        }
-        headerRow.addView(
-            editBtn,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
-        box.addView(headerRow, matchWrapLp(bottom = dp(6)))
-
-        val listContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        pipelineListContainer = listContainer
-        box.addView(listContainer, matchWrapLp())
-
-        rebuildPipelineList(context)
-        return box
-    }
-
-    private fun rebuildPipelineList(context: Context) {
-        val list = pipelineListContainer ?: return
-        val c = colors ?: MonetTheme.resolve(context)
-        list.removeAllViews()
-
-        val pipelines = pipelineStore?.loadAll().orEmpty()
-        if (pipelines.isEmpty()) {
-            val emptyView = TextView(context).apply {
-                text = "暂无处理流程，点击右上角「编辑流程」新建"
-                setTextColor(c.onSurfaceVariant)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                gravity = Gravity.CENTER
-                setPadding(dp(8), dp(12), dp(8), dp(12))
-                background = GradientDrawable().apply {
-                    setColor(c.surfaceContainerHigh)
-                    cornerRadius = 10f * density
+    @Composable
+    override fun Content(host: OverlayHostContext) {
+        LaunchedEffect(host) {
+            hostRef = host
+            ensureDependencies(host.appContext)
+            refreshStores()
+            if (pendingAutoReadOnFocus) {
+                pendingAutoReadOnFocus = false
+                if (inputText.isEmpty()) {
+                    readClipboard(silent = true)
                 }
             }
-            list.addView(emptyView, matchWrapLp())
-            return
         }
 
-        pipelines.forEachIndexed { index, pipeline ->
-            val card = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(9), dp(7), dp(9), dp(7))
-                background = GradientDrawable().apply {
-                    setColor(c.surfaceContainerHigh)
-                    cornerRadius = 10f * density
-                    setStroke(dp(1), c.outlineVariant)
-                }
-                setOnClickListener {
-                    val input = inputEdit?.text?.toString().orEmpty()
-                    runAsyncTask("正在执行流程：${pipeline.title}...") {
-                        TextPipelineExecutor.execute(input, pipeline)
+        val colorScheme = MaterialTheme.colorScheme
+        val pageScrollState = rememberScrollState()
+        val inputScrollState = rememberScrollState()
+        val outputScrollState = rememberScrollState()
+
+        LaunchedEffect(inputScrollResetTick) {
+            inputScrollState.scrollTo(0)
+        }
+        LaunchedEffect(outputScrollResetTick) {
+            outputScrollState.scrollTo(0)
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(pageScrollState)
+                .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Top clipboard quick actions
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CompactActionButton(
+                    label = "读取",
+                    containerColor = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary,
+                    modifier = Modifier.weight(1f),
+                    onClick = { readClipboard(silent = false) }
+                )
+                CompactActionButton(
+                    label = "写回",
+                    containerColor = colorScheme.secondaryContainer,
+                    contentColor = colorScheme.onSecondaryContainer,
+                    modifier = Modifier.weight(1f),
+                    onClick = { writeOutputToClipboard() }
+                )
+                CompactActionButton(
+                    label = "复用结果",
+                    containerColor = colorScheme.surfaceContainerHigh,
+                    contentColor = colorScheme.onSurface,
+                    modifier = Modifier.weight(1.35f),
+                    onClick = { moveOutputToInput() }
+                )
+                CompactActionButton(
+                    label = "清空",
+                    containerColor = colorScheme.errorContainer,
+                    contentColor = colorScheme.onErrorContainer,
+                    modifier = Modifier.weight(0.95f),
+                    onClick = {
+                        inputText = ""
+                        outputText = ""
+                        inputScrollResetTick++
+                        outputScrollResetTick++
+                        showStatus("已清空", isError = false)
+                    }
+                )
+            }
+
+            // Input box
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FieldSectionLabel("输入文本")
+                var inputFocused by remember { mutableStateOf(false) }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = colorScheme.surface,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (inputFocused) colorScheme.primary else colorScheme.outlineVariant
+                    )
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(88.dp)
+                            .verticalScroll(inputScrollState)
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        BasicTextField(
+                            value = inputText,
+                            onValueChange = { inputText = it },
+                            textStyle = TextStyle(
+                                color = colorScheme.onSurface,
+                                fontSize = 12.5.sp,
+                                lineHeight = 17.sp
+                            ),
+                            cursorBrush = SolidColor(colorScheme.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 72.dp)
+                                .onFocusChanged { inputFocused = it.isFocused },
+                            decorationBox = { innerTextField ->
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    if (inputText.isEmpty()) {
+                                        Text(
+                                            text = "点击“读取”或粘贴文本...",
+                                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                            fontSize = 12.5.sp,
+                                            lineHeight = 17.sp
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            }
+                        )
                     }
                 }
-                setOnLongClickListener {
-                    if (pipelineStore?.delete(pipeline.id) == true) {
-                        rebuildPipelineList(context)
-                        showStatus("已删除流程：${pipeline.title}", isError = false)
-                        host?.showToast("已删除流程：${pipeline.title}")
-                    }
-                    true
-                }
             }
 
-            val nameView = TextView(context).apply {
-                text = pipeline.title
-                setTextColor(c.onSurface)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setTypeface(null, Typeface.BOLD)
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            }
-            val stepsPreview = if (pipeline.steps.isEmpty()) {
-                "（无步骤）"
-            } else {
-                pipeline.steps.joinToString(" → ") { it.type.label }
-            }
-            val previewView = TextView(context).apply {
-                text = stepsPreview
-                setTextColor(c.onSurfaceVariant)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-            }
-            card.addView(nameView, matchWrapLp(bottom = dp(2)))
-            card.addView(previewView, matchWrapLp())
-
-            val bottomMargin = if (index < pipelines.lastIndex) dp(6) else 0
-            list.addView(card, matchWrapLp(bottom = bottomMargin))
-        }
-    }
-
-    private fun buildHttpSection(context: Context): View {
-        val box = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-        }
-        sectionBoxes.add(box)
-
-        box.addView(
-            createActionButton(context, "一键展开短链（追重定向）", ButtonRole.PRIMARY) {
-                val input = inputEdit?.text?.toString().orEmpty()
-                runAsyncTask("正在展开短链...") {
-                    HttpTextClient.expandShortUrl(input)
-                }
-            },
-            matchWrapLp(bottom = dp(6))
-        )
-
-        val urlInput = createSingleLineEditText(context, "目标 URL（GET 留空则用上方输入，支持 {{input}}）")
-        httpUrlEdit = urlInput
-        box.addView(urlInput, matchWrapLp(bottom = dp(6)))
-
-        val headersInput = createMultiLineEditText(
-            context,
-            "可选 Header（每行 Key: Value）",
-            minLines = 2,
-            maxLines = 3
-        )
-        httpHeadersEdit = headersInput
-        box.addView(headersInput, matchWrapLp(bottom = dp(6)))
-
-        val bodyInput = createMultiLineEditText(
-            context,
-            "POST Body（支持 {{input}} / {{input_json}}）",
-            minLines = 2,
-            maxLines = 4
-        )
-        httpBodyEdit = bodyInput
-        box.addView(bodyInput, matchWrapLp(bottom = dp(6)))
-
-        val btnRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        btnRow.addView(
-            createActionButton(context, "发送 GET", ButtonRole.PRIMARY) {
-                val input = inputEdit?.text?.toString().orEmpty()
-                val urlTemplate = httpUrlEdit?.text?.toString().orEmpty()
-                val rawHeaders = httpHeadersEdit?.text?.toString().orEmpty()
-                runAsyncTask("正在发送 GET 请求...") {
-                    HttpTextClient.httpGet(urlTemplate, input, rawHeaders)
-                }
-            },
-            weightLp(1f, marginEnd = dp(6))
-        )
-        btnRow.addView(
-            createActionButton(context, "发送 POST", ButtonRole.SECONDARY) {
-                val input = inputEdit?.text?.toString().orEmpty()
-                val urlTemplate = httpUrlEdit?.text?.toString().orEmpty()
-                val rawHeaders = httpHeadersEdit?.text?.toString().orEmpty()
-                val bodyTemplate = httpBodyEdit?.text?.toString().orEmpty()
-                runAsyncTask("正在发送 POST 请求...") {
-                    HttpTextClient.httpPost(
-                        urlTemplate,
-                        bodyTemplate,
-                        input,
-                        "application/json; charset=utf-8",
-                        rawHeaders
+            // 5-mode horizontal FilterChip switcher
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Mode.entries.forEach { mode ->
+                    val selected = currentMode == mode
+                    FilterChip(
+                        selected = selected,
+                        onClick = { currentMode = mode },
+                        modifier = Modifier.height(32.dp),
+                        leadingIcon = if (selected) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        label = {
+                            Text(
+                                text = mode.label,
+                                fontSize = 12.sp,
+                                maxLines = 1
+                            )
+                        }
                     )
                 }
-            },
-            weightLp(1f)
-        )
-        box.addView(btnRow, matchWrapLp())
-        return box
-    }
-
-    private fun runAsyncTask(loadingMessage: String, block: () -> TransformResult) {
-        if (isRunningAsync) {
-            showStatus("正在执行，请稍候...", isError = false)
-            host?.showToast("正在执行，请稍候...")
-            return
-        }
-        isRunningAsync = true
-        showStatus(loadingMessage, isError = false)
-        try {
-            ioExecutor.execute {
-                val result = try {
-                    block()
-                } catch (t: Throwable) {
-                    TransformResult.Error("执行失败：${t.message ?: "未知错误"}")
-                }
-                mainHandler.post {
-                    isRunningAsync = false
-                    applyResult(result)
-                }
             }
-        } catch (t: Throwable) {
-            isRunningAsync = false
-            showStatus("无法执行：${t.message ?: "后台服务已停止"}", isError = true)
-        }
-    }
 
-    private fun buildRegexSection(context: Context): View {
-        val box = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-        }
-        sectionBoxes.add(box)
-
-        val presetsScroll = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-        }
-        val presetsRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        presetsRowView = presetsRow
-        presetsScroll.addView(presetsRow)
-        box.addView(presetsScroll, matchWrapLp(bottom = dp(6)))
-
-        val addForm = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-        }
-        val formHint = TextView(context).apply {
-            text = "将下方当前正则保存为自定义规则（长按规则标签可删除）"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-        }
-        addFormHint = formHint
-        val nameInput = createSingleLineEditText(context, "规则名称（如：提取邮箱 / 清理前缀）")
-        newRuleNameEdit = nameInput
-        val extractCb = createCheckBox(context, "作为“正则提取”规则（不勾选则为“正则替换”）")
-        newRuleExtractCheck = extractCb
-
-        val formBtns = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        formBtns.addView(
-            createActionButton(context, "保存规则", ButtonRole.SECONDARY) { saveCustomRule(context) },
-            weightLp(1f, marginEnd = dp(6))
-        )
-        formBtns.addView(
-            createActionButton(context, "取消", ButtonRole.TONAL) {
-                addForm.visibility = View.GONE
-            },
-            weightLp(0.7f)
-        )
-
-        addForm.addView(formHint, matchWrapLp(bottom = dp(5)))
-        addForm.addView(nameInput, matchWrapLp(bottom = dp(4)))
-        addForm.addView(extractCb, matchWrapLp(bottom = dp(6)))
-        addForm.addView(formBtns, matchWrapLp())
-        addRuleForm = addForm
-        box.addView(addForm, matchWrapLp(bottom = dp(6)))
-
-        val patternInput = createSingleLineEditText(context, "正则表达式（例如：\\d+ 或 https?://\\S+）")
-        regexPatternEdit = patternInput
-        box.addView(patternInput, matchWrapLp(bottom = dp(6)))
-
-        val replaceInput = createSingleLineEditText(context, "替换为（支持 $1、$2 分组，留空即删除匹配项）")
-        regexReplaceEdit = replaceInput
-        box.addView(replaceInput, matchWrapLp(bottom = dp(4)))
-
-        val flagsRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val cbIgnore = createCheckBox(context, "忽略大小写(i)")
-        val cbMulti = createCheckBox(context, "多行(m)")
-        val cbDot = createCheckBox(context, "换行(s)")
-        flagIgnoreCase = cbIgnore
-        flagMultiline = cbMulti
-        flagDotAll = cbDot
-        flagsRow.addView(cbIgnore)
-        flagsRow.addView(cbMulti)
-        flagsRow.addView(cbDot)
-        box.addView(flagsRow, matchWrapLp(bottom = dp(6)))
-
-        val btnRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        btnRow.addView(
-            createActionButton(context, "正则替换", ButtonRole.PRIMARY) { runRegexReplace() },
-            weightLp(1f, marginEnd = dp(6))
-        )
-        btnRow.addView(
-            createActionButton(context, "正则提取", ButtonRole.SECONDARY) { runRegexExtract() },
-            weightLp(1f)
-        )
-        box.addView(btnRow, matchWrapLp())
-
-        return box
-    }
-
-    private fun rebuildPresetsBar(context: Context) {
-        val row = presetsRowView ?: return
-        val c = colors ?: MonetTheme.resolve(context)
-        row.removeAllViews()
-
-        val addBtn = TextView(context).apply {
-            text = "+ 新增规则"
-            setTextColor(c.secondary)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setPadding(dp(9), dp(5), dp(9), dp(5))
-            background = GradientDrawable().apply {
-                setColor(MonetTheme.withAlpha(c.secondaryContainer, 180))
-                cornerRadius = 11f * density
-                setStroke(dp(1), c.secondary)
+            // Mode-specific M3 surfaceContainer group card
+            when (currentMode) {
+                Mode.PIPELINE -> PipelineSection(host)
+                Mode.REGEX -> RegexSection(host)
+                Mode.HTTP -> HttpSection()
+                Mode.BASE64 -> Base64Section()
+                Mode.URL -> UrlSection()
             }
-            setOnClickListener {
-                val form = addRuleForm ?: return@setOnClickListener
-                form.visibility = if (form.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            }
-        }
-        row.addView(addBtn, pillLp())
 
-        val customRules = ruleStore?.loadAll().orEmpty()
-        customRules.forEach { rule ->
-            val pill = TextView(context).apply {
-                text = "★ ${rule.title}"
-                setTextColor(c.onSecondaryContainer)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setPadding(dp(9), dp(5), dp(9), dp(5))
-                background = GradientDrawable().apply {
-                    setColor(c.secondaryContainer)
-                    cornerRadius = 11f * density
-                    setStroke(dp(1), c.secondary)
+            // Async progress indicator + status bar
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                AnimatedVisibility(
+                    visible = isLoading,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp),
+                        color = colorScheme.primary,
+                        trackColor = colorScheme.surfaceContainerHigh
+                    )
                 }
-                setOnClickListener {
-                    regexPatternEdit?.setText(rule.pattern)
-                    regexReplaceEdit?.setText(rule.replacement)
-                    flagIgnoreCase?.isChecked = rule.ignoreCase
-                    flagMultiline?.isChecked = rule.multiline
-                    flagDotAll?.isChecked = rule.dotAll
-                    if (rule.isExtract) runRegexExtract() else runRegexReplace()
-                }
-                setOnLongClickListener {
-                    if (ruleStore?.delete(rule.id) == true) {
-                        rebuildPresetsBar(context)
-                        showStatus("已删除自定义规则：${rule.title}", isError = false)
-                        host?.showToast("已删除规则：${rule.title}")
+
+                Text(
+                    text = statusMessage,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = if (statusIsError) colorScheme.error else colorScheme.secondary
+                )
+            }
+
+            // Output box: SelectionContainer + scrollable Text (triggers OverlayTextToolbar without IME)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FieldSectionLabel("处理结果")
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = colorScheme.surface,
+                    border = BorderStroke(1.dp, colorScheme.outlineVariant)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(92.dp)
+                            .verticalScroll(outputScrollState)
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        if (outputText.isEmpty()) {
+                            Text(
+                                text = "处理结果将显示在这里...",
+                                color = colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                fontSize = 12.5.sp,
+                                lineHeight = 17.sp
+                            )
+                        } else {
+                            key(outputScrollResetTick) {
+                                SelectionContainer {
+                                    Text(
+                                        text = outputText,
+                                        color = colorScheme.onSurface,
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 17.sp,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
                     }
-                    true
                 }
             }
-            row.addView(pill, pillLp())
-        }
-
-        ClipboardProcessor.REGEX_PRESETS.forEach { preset ->
-            val pill = TextView(context).apply {
-                text = preset.title
-                setTextColor(c.onPrimaryContainer)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setPadding(dp(9), dp(5), dp(9), dp(5))
-                background = GradientDrawable().apply {
-                    setColor(c.primaryContainer)
-                    cornerRadius = 11f * density
-                }
-                setOnClickListener {
-                    regexPatternEdit?.setText(preset.pattern)
-                    regexReplaceEdit?.setText(preset.replacement)
-                    flagIgnoreCase?.isChecked = false
-                    flagMultiline?.isChecked = false
-                    flagDotAll?.isChecked = false
-                    if (preset.isExtract) runRegexExtract() else runRegexReplace()
-                }
-            }
-            row.addView(pill, pillLp())
         }
     }
 
-    private fun saveCustomRule(context: Context) {
-        val title = newRuleNameEdit?.text?.toString()?.trim().orEmpty()
-        val pattern = regexPatternEdit?.text?.toString().orEmpty()
-        val replacement = regexReplaceEdit?.text?.toString().orEmpty()
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    private fun PipelineSection(host: OverlayHostContext) {
+        val colorScheme = MaterialTheme.colorScheme
+        val haptic = LocalHapticFeedback.current
+
+        ModeGroupCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "点击执行 · 长按删除",
+                    fontSize = 11.sp,
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Surface(
+                    onClick = { openPipelineEditor(host) },
+                    shape = RoundedCornerShape(10.dp),
+                    color = colorScheme.secondaryContainer,
+                    contentColor = colorScheme.onSecondaryContainer
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "编辑流程",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            if (pipelines.isEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = colorScheme.surfaceContainerHigh
+                ) {
+                    Text(
+                        text = "暂无处理流程，点击右上角「编辑流程」新建",
+                        color = colorScheme.onSurfaceVariant,
+                        fontSize = 11.5.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 14.dp)
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    pipelines.forEach { pipeline ->
+                        val stepsPreview = if (pipeline.steps.isEmpty()) {
+                            "（无步骤）"
+                        } else {
+                            pipeline.steps.joinToString(" → ") { it.type.label }
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .combinedClickable(
+                                    onClick = {
+                                        val input = inputText
+                                        runAsyncTask("正在执行流程：${pipeline.title}...") {
+                                            TextPipelineExecutor.execute(input, pipeline)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        if (pipelineStore?.delete(pipeline.id) == true) {
+                                            pipelines = pipelineStore?.loadAll().orEmpty()
+                                            showStatus("已删除流程：${pipeline.title}", isError = false)
+                                            host.showToast("已删除流程：${pipeline.title}")
+                                        }
+                                    }
+                                ),
+                            shape = RoundedCornerShape(12.dp),
+                            color = colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, colorScheme.outlineVariant)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = pipeline.title,
+                                        color = colorScheme.onSurface,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        tint = colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Text(
+                                    text = stepsPreview,
+                                    color = colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    private fun RegexSection(host: OverlayHostContext) {
+        val colorScheme = MaterialTheme.colorScheme
+        val haptic = LocalHapticFeedback.current
+
+        ModeGroupCard {
+            // Presets + custom rules chip bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = showAddRuleForm,
+                    onClick = { showAddRuleForm = !showAddRuleForm },
+                    modifier = Modifier.height(32.dp),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = "新增规则",
+                            fontSize = 11.5.sp,
+                            maxLines = 1
+                        )
+                    }
+                )
+
+                customRules.forEach { rule ->
+                    Surface(
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .combinedClickable(
+                                onClick = {
+                                    regexPattern = rule.pattern
+                                    regexReplacement = rule.replacement
+                                    flagIgnoreCase = rule.ignoreCase
+                                    flagMultiline = rule.multiline
+                                    flagDotAll = rule.dotAll
+                                    if (rule.isExtract) runRegexExtract() else runRegexReplace()
+                                },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    if (ruleStore?.delete(rule.id) == true) {
+                                        customRules = ruleStore?.loadAll().orEmpty()
+                                        showStatus("已删除自定义规则：${rule.title}", isError = false)
+                                        host.showToast("已删除规则：${rule.title}")
+                                    }
+                                }
+                            ),
+                        shape = RoundedCornerShape(8.dp),
+                        color = colorScheme.secondaryContainer,
+                        contentColor = colorScheme.onSecondaryContainer,
+                        border = BorderStroke(1.dp, colorScheme.secondary)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = rule.title,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                ClipboardProcessor.REGEX_PRESETS.forEach { preset ->
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            regexPattern = preset.pattern
+                            regexReplacement = preset.replacement
+                            flagIgnoreCase = false
+                            flagMultiline = false
+                            flagDotAll = false
+                            if (preset.isExtract) runRegexExtract() else runRegexReplace()
+                        },
+                        modifier = Modifier.height(32.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = colorScheme.primaryContainer,
+                            labelColor = colorScheme.onPrimaryContainer
+                        ),
+                        border = null,
+                        label = {
+                            Text(
+                                text = preset.title,
+                                fontSize = 11.5.sp,
+                                maxLines = 1
+                            )
+                        }
+                    )
+                }
+            }
+
+            // Collapsible add-custom-rule form
+            AnimatedVisibility(
+                visible = showAddRuleForm,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, colorScheme.secondary)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(9.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "将下方当前正则保存为自定义规则（长按规则标签可删除）",
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            color = colorScheme.secondary
+                        )
+                        CompactSingleLineField(
+                            value = newRuleName,
+                            onValueChange = { newRuleName = it },
+                            placeholder = "规则名称（如：提取邮箱 / 清理前缀）"
+                        )
+                        FilterChip(
+                            selected = newRuleExtract,
+                            onClick = { newRuleExtract = !newRuleExtract },
+                            modifier = Modifier.height(32.dp),
+                            leadingIcon = if (newRuleExtract) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            label = {
+                                Text(
+                                    text = "作为“正则提取”规则（默认替换）",
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CompactActionButton(
+                                label = "保存规则",
+                                containerColor = colorScheme.secondary,
+                                contentColor = colorScheme.onSecondary,
+                                modifier = Modifier.weight(1f),
+                                onClick = { saveCustomRule() }
+                            )
+                            CompactActionButton(
+                                label = "取消",
+                                containerColor = colorScheme.surfaceContainer,
+                                contentColor = colorScheme.onSurface,
+                                modifier = Modifier.weight(0.7f),
+                                onClick = { showAddRuleForm = false }
+                            )
+                        }
+                    }
+                }
+            }
+
+            CompactSingleLineField(
+                value = regexPattern,
+                onValueChange = { regexPattern = it },
+                placeholder = "正则表达式（例如：\\d+ 或 https?://\\S+）"
+            )
+
+            CompactSingleLineField(
+                value = regexReplacement,
+                onValueChange = { regexReplacement = it },
+                placeholder = "替换为（支持 $1、$2 分组，留空即删除匹配项）"
+            )
+
+            // Compact i / m / s flags
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FlagFilterChip(
+                    label = "忽略大小写(i)",
+                    selected = flagIgnoreCase,
+                    onClick = { flagIgnoreCase = !flagIgnoreCase }
+                )
+                FlagFilterChip(
+                    label = "多行(m)",
+                    selected = flagMultiline,
+                    onClick = { flagMultiline = !flagMultiline }
+                )
+                FlagFilterChip(
+                    label = "换行(s)",
+                    selected = flagDotAll,
+                    onClick = { flagDotAll = !flagDotAll }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CompactActionButton(
+                    label = "正则替换",
+                    containerColor = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary,
+                    modifier = Modifier.weight(1f),
+                    onClick = { runRegexReplace() }
+                )
+                CompactActionButton(
+                    label = "正则提取",
+                    containerColor = colorScheme.secondary,
+                    contentColor = colorScheme.onSecondary,
+                    modifier = Modifier.weight(1f),
+                    onClick = { runRegexExtract() }
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun HttpSection() {
+        val colorScheme = MaterialTheme.colorScheme
+
+        ModeGroupCard {
+            Button(
+                onClick = {
+                    val input = inputText
+                    runAsyncTask("正在展开短链...") {
+                        HttpTextClient.expandShortUrl(input)
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 36.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary
+                )
+            ) {
+                Text(
+                    text = "一键展开短链（追重定向）",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+
+            CompactSingleLineField(
+                value = httpUrl,
+                onValueChange = { httpUrl = it },
+                placeholder = "目标 URL（GET 留空则用上方输入，支持 {{input}}）"
+            )
+
+            CompactMultiLineField(
+                value = httpHeaders,
+                onValueChange = { httpHeaders = it },
+                placeholder = "可选 Header（每行 Key: Value）",
+                height = 64.dp
+            )
+
+            CompactMultiLineField(
+                value = httpBody,
+                onValueChange = { httpBody = it },
+                placeholder = "POST Body（支持 {{input}} / {{input_json}}）",
+                height = 72.dp
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CompactActionButton(
+                    label = "发送 GET",
+                    containerColor = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        val input = inputText
+                        val urlTemplate = httpUrl
+                        val rawHeaders = httpHeaders
+                        runAsyncTask("正在发送 GET 请求...") {
+                            HttpTextClient.httpGet(urlTemplate, input, rawHeaders)
+                        }
+                    }
+                )
+                CompactActionButton(
+                    label = "发送 POST",
+                    containerColor = colorScheme.secondary,
+                    contentColor = colorScheme.onSecondary,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        val input = inputText
+                        val urlTemplate = httpUrl
+                        val rawHeaders = httpHeaders
+                        val bodyTemplate = httpBody
+                        runAsyncTask("正在发送 POST 请求...") {
+                            HttpTextClient.httpPost(
+                                urlTemplate,
+                                bodyTemplate,
+                                input,
+                                "application/json; charset=utf-8",
+                                rawHeaders
+                            )
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun Base64Section() {
+        val colorScheme = MaterialTheme.colorScheme
+
+        ModeGroupCard {
+            FilterChip(
+                selected = base64UrlSafe,
+                onClick = { base64UrlSafe = !base64UrlSafe },
+                modifier = Modifier.height(32.dp),
+                leadingIcon = if (base64UrlSafe) {
+                    {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                } else {
+                    null
+                },
+                label = {
+                    Text(
+                        text = "编码时使用 URL-Safe（无 = 填充）",
+                        fontSize = 11.5.sp,
+                        maxLines = 1
+                    )
+                }
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CompactActionButton(
+                    label = "Base64 编码",
+                    containerColor = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        applyResult(
+                            ClipboardProcessor.base64Encode(
+                                inputText,
+                                urlSafe = base64UrlSafe
+                            )
+                        )
+                    }
+                )
+                CompactActionButton(
+                    label = "Base64 解码",
+                    containerColor = colorScheme.secondary,
+                    contentColor = colorScheme.onSecondary,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        applyResult(ClipboardProcessor.base64Decode(inputText))
+                    }
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun UrlSection() {
+        val colorScheme = MaterialTheme.colorScheme
+
+        ModeGroupCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CompactActionButton(
+                    label = "URL 编码",
+                    containerColor = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        applyResult(ClipboardProcessor.urlEncode(inputText))
+                    }
+                )
+                CompactActionButton(
+                    label = "URL 解码",
+                    containerColor = colorScheme.secondary,
+                    contentColor = colorScheme.onSecondary,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        applyResult(ClipboardProcessor.urlDecode(inputText))
+                    }
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun ModeGroupCard(content: @Composable ColumnScope.() -> Unit) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = content
+            )
+        }
+    }
+
+    @Composable
+    private fun FieldSectionLabel(text: String) {
+        Text(
+            text = text,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    @Composable
+    private fun CompactActionButton(
+        label: String,
+        containerColor: Color,
+        contentColor: Color,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit
+    ) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier,
+            shape = RoundedCornerShape(10.dp),
+            color = containerColor,
+            contentColor = contentColor
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun FlagFilterChip(
+        label: String,
+        selected: Boolean,
+        onClick: () -> Unit
+    ) {
+        FilterChip(
+            selected = selected,
+            onClick = onClick,
+            modifier = Modifier.height(30.dp),
+            leadingIcon = if (selected) {
+                {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            } else {
+                null
+            },
+            label = {
+                Text(
+                    text = label,
+                    fontSize = 11.sp,
+                    maxLines = 1
+                )
+            }
+        )
+    }
+
+    @Composable
+    private fun CompactSingleLineField(
+        value: String,
+        onValueChange: (String) -> Unit,
+        placeholder: String
+    ) {
+        val colorScheme = MaterialTheme.colorScheme
+        var focused by remember { mutableStateOf(false) }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            color = colorScheme.surface,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (focused) colorScheme.primary else colorScheme.outlineVariant
+            )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = colorScheme.onSurface,
+                        fontSize = 12.sp
+                    ),
+                    cursorBrush = SolidColor(colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { focused = it.isFocused },
+                    decorationBox = { innerTextField ->
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            if (value.isEmpty()) {
+                                Text(
+                                    text = placeholder,
+                                    color = colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            innerTextField()
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun CompactMultiLineField(
+        value: String,
+        onValueChange: (String) -> Unit,
+        placeholder: String,
+        height: Dp
+    ) {
+        val colorScheme = MaterialTheme.colorScheme
+        var focused by remember { mutableStateOf(false) }
+        val scrollState = rememberScrollState()
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            color = colorScheme.surface,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (focused) colorScheme.primary else colorScheme.outlineVariant
+            )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(height)
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    textStyle = TextStyle(
+                        color = colorScheme.onSurface,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
+                    ),
+                    cursorBrush = SolidColor(colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = (height - 16.dp).coerceAtLeast(32.dp))
+                        .onFocusChanged { focused = it.isFocused },
+                    decorationBox = { innerTextField ->
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            if (value.isEmpty()) {
+                                Text(
+                                    text = placeholder,
+                                    color = colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                            innerTextField()
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    private fun openPipelineEditor(host: OverlayHostContext) {
+        host.dismissPanel()
+        val targetContext = appContextRef ?: host.appContext
+        val intent = Intent(targetContext, PipelineEditorActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching {
+            targetContext.startActivity(intent)
+        }.onFailure { err ->
+            showStatus("无法打开流程编辑器：${err.message ?: "未知错误"}", isError = true)
+        }
+    }
+
+    private fun saveCustomRule() {
+        val title = newRuleName.trim()
+        val pattern = regexPattern
+        val replacement = regexReplacement
 
         if (title.isEmpty()) {
             showStatus("请先输入规则名称", isError = true)
@@ -729,125 +1216,66 @@ class ClipboardToolModule : OverlayModule {
             title = title,
             pattern = pattern,
             replacement = replacement,
-            isExtract = newRuleExtractCheck?.isChecked == true,
-            ignoreCase = flagIgnoreCase?.isChecked == true,
-            multiline = flagMultiline?.isChecked == true,
-            dotAll = flagDotAll?.isChecked == true
+            isExtract = newRuleExtract,
+            ignoreCase = flagIgnoreCase,
+            multiline = flagMultiline,
+            dotAll = flagDotAll
         )
-        newRuleNameEdit?.setText("")
-        addRuleForm?.visibility = View.GONE
-        rebuildPresetsBar(context)
+        newRuleName = ""
+        showAddRuleForm = false
+        customRules = ruleStore?.loadAll().orEmpty()
         showStatus("已保存自定义规则：$title（长按可删除）", isError = false)
-        host?.showToast("已保存规则：$title")
+        hostRef?.showToast("已保存规则：$title")
     }
 
-    private fun buildBase64Section(context: Context): View {
-        val box = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+    private fun runAsyncTask(loadingMessage: String, block: () -> TransformResult) {
+        if (isRunningAsync) {
+            showStatus("正在执行，请稍候...", isError = false)
+            hostRef?.showToast("正在执行，请稍候...")
+            return
         }
-        sectionBoxes.add(box)
-
-        val urlSafeCb = createCheckBox(context, "编码时使用 URL-Safe（无 = 填充）")
-        base64UrlSafeCheck = urlSafeCb
-        box.addView(urlSafeCb, matchWrapLp(bottom = dp(6)))
-
-        val btnRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        btnRow.addView(
-            createActionButton(context, "Base64 编码", ButtonRole.PRIMARY) {
-                val text = inputEdit?.text?.toString().orEmpty()
-                applyResult(
-                    ClipboardProcessor.base64Encode(
-                        text,
-                        urlSafe = base64UrlSafeCheck?.isChecked == true
-                    )
-                )
-            },
-            weightLp(1f, marginEnd = dp(6))
-        )
-        btnRow.addView(
-            createActionButton(context, "Base64 解码", ButtonRole.SECONDARY) {
-                val text = inputEdit?.text?.toString().orEmpty()
-                applyResult(ClipboardProcessor.base64Decode(text))
-            },
-            weightLp(1f)
-        )
-        box.addView(btnRow, matchWrapLp())
-        return box
-    }
-
-    private fun buildUrlSection(context: Context): View {
-        val box = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-        }
-        sectionBoxes.add(box)
-
-        val btnRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        btnRow.addView(
-            createActionButton(context, "URL 编码", ButtonRole.PRIMARY) {
-                val text = inputEdit?.text?.toString().orEmpty()
-                applyResult(ClipboardProcessor.urlEncode(text))
-            },
-            weightLp(1f, marginEnd = dp(6))
-        )
-        btnRow.addView(
-            createActionButton(context, "URL 解码", ButtonRole.SECONDARY) {
-                val text = inputEdit?.text?.toString().orEmpty()
-                applyResult(ClipboardProcessor.urlDecode(text))
-            },
-            weightLp(1f)
-        )
-        box.addView(btnRow, matchWrapLp())
-        return box
-    }
-
-    private fun switchMode(mode: Mode) {
-        currentMode = mode
-        pipelineSection?.visibility = if (mode == Mode.PIPELINE) View.VISIBLE else View.GONE
-        regexSection?.visibility = if (mode == Mode.REGEX) View.VISIBLE else View.GONE
-        httpSection?.visibility = if (mode == Mode.HTTP) View.VISIBLE else View.GONE
-        base64Section?.visibility = if (mode == Mode.BASE64) View.VISIBLE else View.GONE
-        urlSection?.visibility = if (mode == Mode.URL) View.VISIBLE else View.GONE
-        updateModeChipStyles()
-    }
-
-    private fun updateModeChipStyles() {
-        val c = colors ?: return
-        modeChips.forEach { (m, chip) ->
-            val active = m == currentMode
-            chip.setTextColor(if (active) c.onPrimaryContainer else c.onSurfaceVariant)
-            chip.background = GradientDrawable().apply {
-                setColor(if (active) c.primaryContainer else c.surfaceContainerHigh)
-                cornerRadius = 10f * density
-                if (active) setStroke(dp(1), c.primary)
+        isRunningAsync = true
+        isLoading = true
+        showStatus(loadingMessage, isError = false)
+        try {
+            ioExecutor.execute {
+                val result = try {
+                    block()
+                } catch (t: Throwable) {
+                    TransformResult.Error("执行失败：${t.message ?: "未知错误"}")
+                }
+                mainHandler.post {
+                    isRunningAsync = false
+                    isLoading = false
+                    applyResult(result)
+                }
             }
+        } catch (t: Throwable) {
+            isRunningAsync = false
+            isLoading = false
+            showStatus("无法执行：${t.message ?: "后台服务已停止"}", isError = true)
         }
     }
 
     private fun runRegexReplace() {
         val result = ClipboardProcessor.regexReplace(
-            input = inputEdit?.text?.toString().orEmpty(),
-            patternText = regexPatternEdit?.text?.toString().orEmpty(),
-            replacement = regexReplaceEdit?.text?.toString().orEmpty(),
-            ignoreCase = flagIgnoreCase?.isChecked == true,
-            multiline = flagMultiline?.isChecked == true,
-            dotAll = flagDotAll?.isChecked == true
+            input = inputText,
+            patternText = regexPattern,
+            replacement = regexReplacement,
+            ignoreCase = flagIgnoreCase,
+            multiline = flagMultiline,
+            dotAll = flagDotAll
         )
         applyResult(result)
     }
 
     private fun runRegexExtract() {
         val result = ClipboardProcessor.regexExtract(
-            input = inputEdit?.text?.toString().orEmpty(),
-            patternText = regexPatternEdit?.text?.toString().orEmpty(),
-            ignoreCase = flagIgnoreCase?.isChecked == true,
-            multiline = flagMultiline?.isChecked == true,
-            dotAll = flagDotAll?.isChecked == true
+            input = inputText,
+            patternText = regexPattern,
+            ignoreCase = flagIgnoreCase,
+            multiline = flagMultiline,
+            dotAll = flagDotAll
         )
         applyResult(result)
     }
@@ -855,8 +1283,8 @@ class ClipboardToolModule : OverlayModule {
     private fun applyResult(result: TransformResult) {
         when (result) {
             is TransformResult.Success -> {
-                outputEdit?.setText(result.output)
-                outputEdit?.scrollTo(0, 0)
+                outputText = result.output
+                outputScrollResetTick++
                 showStatus(result.summary, isError = false)
             }
 
@@ -883,8 +1311,8 @@ class ClipboardToolModule : OverlayModule {
         // Skip image-only clipboard entries before accessing primaryClip to avoid cross-app URI reads.
         if (hasImageMime && !hasTextMime) {
             if (!silent) {
-                inputEdit?.setText("")
-                inputEdit?.scrollTo(0, 0)
+                inputText = ""
+                inputScrollResetTick++
                 showStatus("剪贴板为图片内容，已略过（读取结果为空）", isError = false)
             }
             return
@@ -900,8 +1328,8 @@ class ClipboardToolModule : OverlayModule {
         val text = item?.text?.toString().orEmpty()
         if (text.isEmpty()) {
             if (!silent) {
-                inputEdit?.setText("")
-                inputEdit?.scrollTo(0, 0)
+                inputText = ""
+                inputScrollResetTick++
                 val msg = if (item?.uri != null || hasImageMime) {
                     "剪贴板为图片或非文本内容，已略过（读取结果为空）"
                 } else {
@@ -911,147 +1339,35 @@ class ClipboardToolModule : OverlayModule {
             }
             return
         }
-        inputEdit?.setText(text)
-        inputEdit?.scrollTo(0, 0)
+        inputText = text
+        inputScrollResetTick++
         showStatus("已读取剪贴板（${text.length} 字符）", isError = false)
     }
 
     private fun writeOutputToClipboard() {
-        val out = outputEdit?.text?.toString().orEmpty()
+        val out = outputText
         if (out.isEmpty()) {
             showStatus("处理结果为空，无需写回", isError = true)
             return
         }
         clipboardManager?.setPrimaryClip(ClipData.newPlainText("FloatingLauncher", out))
         showStatus("已写回剪贴板（${out.length} 字符）", isError = false)
-        host?.showToast("已复制到剪贴板")
+        hostRef?.showToast("已复制到剪贴板")
     }
 
     private fun moveOutputToInput() {
-        val out = outputEdit?.text?.toString().orEmpty()
+        val out = outputText
         if (out.isEmpty()) {
             showStatus("当前没有可传递的处理结果", isError = true)
             return
         }
-        inputEdit?.setText(out)
-        inputEdit?.scrollTo(0, 0)
+        inputText = out
+        inputScrollResetTick++
         showStatus("已将处理结果送入输入框，可继续链式处理", isError = false)
     }
 
     private fun showStatus(message: String, isError: Boolean) {
-        lastStatusIsError = isError
-        statusText?.text = message
-        val c = colors ?: return
-        statusText?.setTextColor(if (isError) c.error else c.secondary)
+        statusIsError = isError
+        statusMessage = message
     }
-
-    private fun createLabel(context: Context, text: String): TextView {
-        return TextView(context).apply {
-            this.text = text
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-        }.also { labels.add(it) }
-    }
-
-    private fun createSingleLineEditText(context: Context, hint: String): EditText {
-        return EditText(context).apply {
-            this.hint = hint
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            isSingleLine = true
-            setPadding(dp(9), dp(7), dp(9), dp(7))
-        }.also { editTexts.add(it) }
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun createMultiLineEditText(
-        context: Context,
-        hint: String,
-        minLines: Int,
-        maxLines: Int = 5
-    ): EditText {
-        return EditText(context).apply {
-            this.hint = hint
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            this.minLines = minLines
-            this.maxLines = maxLines
-            gravity = Gravity.TOP or Gravity.START
-            isVerticalScrollBarEnabled = true
-            scrollBarStyle = View.SCROLLBARS_INSIDE_INSET
-            overScrollMode = View.OVER_SCROLL_ALWAYS
-            setPadding(dp(9), dp(7), dp(9), dp(7))
-            setOnTouchListener { v, event ->
-                val canScroll = v.canScrollVertically(1) || v.canScrollVertically(-1)
-                if (canScroll) {
-                    when (event.actionMasked) {
-                        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                            v.parent?.requestDisallowInterceptTouchEvent(true)
-                        }
-
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                            v.parent?.requestDisallowInterceptTouchEvent(false)
-                        }
-                    }
-                }
-                false
-            }
-        }.also { editTexts.add(it) }
-    }
-
-    private fun createCheckBox(context: Context, label: String): CheckBox {
-        return CheckBox(context).apply {
-            text = label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-        }.also { checkBoxes.add(it) }
-    }
-
-    private fun createActionButton(
-        context: Context,
-        label: String,
-        role: ButtonRole,
-        onClick: () -> Unit
-    ): TextView {
-        return TextView(context).apply {
-            text = label
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            setOnClickListener { onClick() }
-        }.also { themedButtons.add(it to role) }
-    }
-
-    private fun styleButton(btn: TextView, role: ButtonRole, c: MonetColors) {
-        val (bg, fg) = when (role) {
-            ButtonRole.PRIMARY -> c.primary to c.onPrimary
-            ButtonRole.SECONDARY -> c.secondary to c.onSecondary
-            ButtonRole.TONAL -> c.surfaceContainerHigh to c.onSurface
-            ButtonRole.ERROR -> c.errorContainer to c.onErrorContainer
-        }
-        btn.setTextColor(fg)
-        btn.background = GradientDrawable().apply {
-            setColor(bg)
-            cornerRadius = 9f * density
-        }
-    }
-
-    private fun pillLp(): LinearLayout.LayoutParams {
-        return LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { marginEnd = dp(6) }
-    }
-
-    private fun matchWrapLp(bottom: Int = 0): LinearLayout.LayoutParams {
-        return LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = bottom }
-    }
-
-    private fun weightLp(weight: Float, marginEnd: Int = 0): LinearLayout.LayoutParams {
-        return LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight).apply {
-            this.marginEnd = marginEnd
-        }
-    }
-
-    private fun dp(value: Int): Int = (value * density).toInt()
 }

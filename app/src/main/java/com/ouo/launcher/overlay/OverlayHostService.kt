@@ -142,8 +142,7 @@ class OverlayHostService : Service(), OverlayHostContext {
         isRunning = false
         removePanel()
         removeTriggerHandle()
-        panelView?.destroyModules()
-        panelView = null
+        modules.forEach { it.onDestroy() }
         super.onDestroy()
     }
 
@@ -372,8 +371,7 @@ class OverlayHostService : Service(), OverlayHostContext {
             panelView?.onPanelHidden()
             removePanel()
         }
-        panelView?.destroyModules()
-        panelView = null
+        modules.forEach { it.onDestroy() }
         modules = loadModules()
         val manager = getSystemService(NotificationManager::class.java)
         manager.notify(NOTIFICATION_ID, buildNotification())
@@ -416,6 +414,10 @@ class OverlayHostService : Service(), OverlayHostContext {
         if (isPanelShowing && view != null && view.isAttachedToWindow) {
             runCatching { windowManager.removeViewImmediate(view) }
         }
+        // Compose's WindowRecomposer is cancelled on detach; release this host view so the next
+        // showPanel() creates a fresh ComposeView while preserving all in-memory module states.
+        view?.releaseComposeHost()
+        panelView = null
         isPanelShowing = false
         updateTriggerHandleVisibility()
     }

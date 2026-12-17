@@ -1,34 +1,108 @@
 package com.ouo.launcher.module.launcher
 
 import android.content.Context
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.text.TextUtils
-import android.util.TypedValue
-import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
-import android.view.ViewGroup
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toBitmap
 import com.ouo.launcher.core.ModuleRegistry
 import com.ouo.launcher.core.OverlayHostContext
 import com.ouo.launcher.core.OverlayModule
-import com.ouo.launcher.theme.MonetColors
-import com.ouo.launcher.theme.MonetTheme
-import kotlin.math.hypot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
- * Alphabetical app launcher module themed with Material You Monet colors.
+ * Alphabetical app launcher module built with Jetpack Compose Material 3 (Material You).
  */
 class AppLauncherModule : OverlayModule {
 
@@ -36,722 +110,842 @@ class AppLauncherModule : OverlayModule {
     override val title: String = "应用启动"
     override val requiresFocus: Boolean = false
 
-    private enum class MenuButtonRole {
-        PRIMARY, TONAL, ERROR, MUTED
-    }
-
-    private var repository: AppRepository? = null
-    private var host: OverlayHostContext? = null
-    private var rootView: View? = null
-    private var slideAreaView: FrameLayout? = null
-    private var recyclerView: RecyclerView? = null
-    private var layoutManager: LinearLayoutManager? = null
-    private var alphabetRail: AlphabetRailView? = null
-    private var previewBanner: TextView? = null
-    private var refreshButton: TextView? = null
-    private var adapter: AppListAdapter? = null
-
-    // In-panel long-press quick action menu views
-    private var menuOverlay: FrameLayout? = null
-    private var menuCard: LinearLayout? = null
-    private var menuIconView: ImageView? = null
-    private var menuTitleView: TextView? = null
-    private var menuSubtitleView: TextView? = null
-    private var menuActionsContainer: LinearLayout? = null
-    private var menuPinButton: TextView? = null
-    private var menuAliasContainer: LinearLayout? = null
-    private var menuAliasHintView: TextView? = null
-    private var menuAliasEdit: EditText? = null
-    private val menuButtons = mutableListOf<Pair<TextView, MenuButtonRole>>()
-
-    private var activeMenuEntry: AppEntry? = null
-    private var isEditingAlias = false
-
-    private var sections: List<AppSection> = emptyList()
-    private val flatItems = mutableListOf<ListItem>()
-    private val letterToHeaderPos = HashMap<String, Int>()
-    private var lastPrefsSignature: String? = null
-
-    private var highlightedApp: AppEntry? = null
-    private var activeLetter: String? = null
-    private val locBuffer = IntArray(2)
-    private var density = 1f
-    private var touchSlop = 16f
-    private var colors: MonetColors? = null
-
-    // Local long-press tracking (only for direct touch inside slideAreaView)
-    private var localDownX = 0f
-    private var localDownY = 0f
-    private var longPressTriggered = false
-    private var longPressRunnable: Runnable? = null
-
     private sealed class ListItem {
         data class Header(val letter: String, val count: Int) : ListItem()
         data class App(val entry: AppEntry) : ListItem()
     }
 
-    override fun createView(context: Context, host: OverlayHostContext): View {
-        this.host = host
-        this.density = context.resources.displayMetrics.density
-        this.touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-        val palette = MonetTheme.resolve(context).also { colors = it }
-        val repo = repository ?: AppRepository(context.applicationContext).also {
-            repository = it
-        }
-        repo.startPackageMonitor {
-            loadApps(forceRefresh = true)
-        }
-        fun dp(v: Int): Int = (v * density).toInt()
+    private var repository: AppRepository? = null
+    private var hostRef: OverlayHostContext? = null
 
-        val rootContainer = FrameLayout(context)
+    private var sections by mutableStateOf<List<AppSection>>(emptyList())
+    private var flatItems by mutableStateOf<List<ListItem>>(emptyList())
+    private var availableLetters by mutableStateOf<Set<String>>(emptySet())
+    private var isLoading by mutableStateOf(false)
+    private var iconRevision by mutableIntStateOf(0)
 
-        val mainColumn = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(6), dp(6), dp(8))
-        }
+    private var highlightedApp by mutableStateOf<AppEntry?>(null)
+    private var activeLetter by mutableStateOf<String?>(null)
 
-        val topRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), 0, dp(2), dp(6))
-        }
+    private var activeMenuEntry by mutableStateOf<AppEntry?>(null)
+    private var isEditingAlias by mutableStateOf(false)
+    private var aliasInputText by mutableStateOf("")
 
-        val banner = TextView(context).apply {
-            text = "滑动字母定位，选具体应用松手打开"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            background = GradientDrawable().apply {
-                cornerRadius = 10f * density
+    private var letterToHeaderPos: Map<String, Int> = emptyMap()
+    private var lastPrefsSignature: String? = null
+    private val iconCache = mutableMapOf<String, ImageBitmap>()
+
+    private var rootViewRef: View? = null
+    private var lazyListStateRef: LazyListState? = null
+    private var coroutineScopeRef: CoroutineScope? = null
+    private var scrollJob: Job? = null
+    private var autoScrollJob: Job? = null
+
+    private var slideAreaRootRect: Rect = Rect.Zero
+    private var listAreaRootRect: Rect = Rect.Zero
+    private var railRootRect: Rect = Rect.Zero
+    private var densityPx: Float = 1f
+    private val locBuffer = IntArray(2)
+
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    override fun Content(host: OverlayHostContext) {
+        val view = LocalView.current
+        val density = LocalDensity.current
+        val lazyListState = rememberLazyListState()
+        val coroutineScope = rememberCoroutineScope()
+
+        densityPx = density.density
+        hostRef = host
+
+        LaunchedEffect(host) {
+            val repo = ensureRepository(host.appContext)
+            val currentSig = repo.prefs.getStateSignature()
+            val cacheEmpty = repo.getCachedSections().isEmpty()
+            if (sections.isEmpty() || cacheEmpty || currentSig != lastPrefsSignature) {
+                loadApps(forceRefresh = cacheEmpty || currentSig != lastPrefsSignature)
             }
         }
-        previewBanner = banner
 
-        val refreshBtn = TextView(context).apply {
-            text = "刷新"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(8), dp(7), dp(6), dp(7))
-            setOnClickListener {
-                loadApps(forceRefresh = true)
+        DisposableEffect(view, lazyListState, coroutineScope) {
+            rootViewRef = view
+            lazyListStateRef = lazyListState
+            coroutineScopeRef = coroutineScope
+            onDispose {
+                if (rootViewRef === view) rootViewRef = null
+                if (lazyListStateRef === lazyListState) lazyListStateRef = null
+                if (coroutineScopeRef === coroutineScope) coroutineScopeRef = null
+                scrollJob?.cancel()
+                autoScrollJob?.cancel()
+                slideAreaRootRect = Rect.Zero
+                listAreaRootRect = Rect.Zero
+                railRootRect = Rect.Zero
             }
         }
-        refreshButton = refreshBtn
 
-        topRow.addView(banner, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        topRow.addView(
-            refreshBtn,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = dp(4) }
-        )
+        val iconPx = with(density) { 32.dp.roundToPx().coerceAtLeast(1) }
+        val railLetters = remember(availableLetters) {
+            if (AppRepository.STAR_SECTION in availableLetters) {
+                listOf(AppRepository.STAR_SECTION) + InitialLetterResolver.LETTERS
+            } else {
+                InitialLetterResolver.LETTERS
+            }
+        }
 
-        val slideArea = object : FrameLayout(context) {
-            override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = true
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 8.dp, top = 6.dp, end = 6.dp, bottom = 8.dp)
+            ) {
+                TopHintBar(
+                    highlighted = highlightedApp,
+                    activeLetter = activeLetter,
+                    loading = isLoading,
+                    onRefresh = { loadApps(forceRefresh = true) }
+                )
 
-            override fun onTouchEvent(event: MotionEvent): Boolean {
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                    parent?.requestDisallowInterceptTouchEvent(true)
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .onGloballyPositioned { coords ->
+                            slideAreaRootRect = coords.boundsInRoot()
+                        },
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    LazyColumn(
+                        state = lazyListState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .onGloballyPositioned { coords ->
+                                listAreaRootRect = coords.boundsInRoot()
+                            },
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        contentPadding = PaddingValues(bottom = 4.dp)
+                    ) {
+                        itemsIndexed(
+                            items = flatItems,
+                            key = { index, item ->
+                                when (item) {
+                                    is ListItem.Header -> "h_${item.letter}"
+                                    is ListItem.App -> "a_${item.entry.initial}_${item.entry.packageName}_${item.entry.activityName}_$index"
+                                }
+                            }
+                        ) { _, item ->
+                            when (item) {
+                                is ListItem.Header -> SectionHeaderItem(item)
+                                is ListItem.App -> {
+                                    val entry = item.entry
+                                    val selected = isSameEntry(highlightedApp, entry)
+                                    val cacheKey = "${entry.packageName}/${entry.activityName}"
+                                    val iconBitmap = remember(cacheKey, iconPx, iconRevision) {
+                                        iconCache.getOrPut(cacheKey) {
+                                            entry.icon.toBitmap(iconPx, iconPx).asImageBitmap()
+                                        }
+                                    }
+                                    AppRowCard(
+                                        entry = entry,
+                                        iconBitmap = iconBitmap,
+                                        selected = selected,
+                                        onClick = { launchAppAndDismiss(entry) },
+                                        onLongClick = {
+                                            performHaptic(HapticFeedbackConstants.LONG_PRESS)
+                                            showQuickMenu(entry)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    AlphabetIndexRail(
+                        letters = railLetters,
+                        availableLetters = availableLetters,
+                        activeLetter = activeLetter,
+                        modifier = Modifier
+                            .width(28.dp)
+                            .fillMaxHeight()
+                            .onGloballyPositioned { coords ->
+                                railRootRect = coords.boundsInRoot()
+                            }
+                            .pointerInput(railLetters) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    down.consume()
+                                    val heightPx = size.height.toFloat().coerceAtLeast(1f)
+                                    selectLetterOnly(
+                                        letterAtRailLocalY(down.position.y, heightPx, railLetters)
+                                    )
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val active = event.changes.firstOrNull { it.pressed }
+                                        if (active == null) {
+                                            activeLetter = null
+                                            break
+                                        }
+                                        active.consume()
+                                        selectLetterOnly(
+                                            letterAtRailLocalY(active.position.y, heightPx, railLetters)
+                                        )
+                                    }
+                                }
+                            }
+                    )
                 }
-                return handleTouchFromPanel(event)
             }
-        }
-        slideAreaView = slideArea
 
-        val bodyRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-
-        val lm = LinearLayoutManager(context)
-        layoutManager = lm
-        val listAdapter = AppListAdapter(density, palette)
-        adapter = listAdapter
-
-        val rv = RecyclerView(context).apply {
-            layoutManager = lm
-            adapter = listAdapter
-            overScrollMode = View.OVER_SCROLL_NEVER
-            itemAnimator = null
-        }
-        recyclerView = rv
-
-        val rail = AlphabetRailView(context).apply {
-            background = GradientDrawable().apply {
-                cornerRadius = 14f * density
-            }
-        }
-        alphabetRail = rail
-
-        bodyRow.addView(rv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-        bodyRow.addView(
-            rail,
-            LinearLayout.LayoutParams(dp(30), LinearLayout.LayoutParams.MATCH_PARENT).apply {
-                marginStart = dp(6)
-            }
-        )
-
-        slideArea.addView(
-            bodyRow,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
-
-        mainColumn.addView(
-            topRow,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
-        mainColumn.addView(
-            slideArea,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        )
-
-        rootContainer.addView(
-            mainColumn,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
-
-        val overlay = buildQuickMenuOverlay(context)
-        menuOverlay = overlay
-        rootContainer.addView(
-            overlay,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
-
-        rootView = rootContainer
-        onThemeChanged(palette)
-        loadApps(forceRefresh = false)
-        return rootContainer
-    }
-
-    private fun buildQuickMenuOverlay(context: Context): FrameLayout {
-        fun dp(v: Int): Int = (v * density).toInt()
-        menuButtons.clear()
-
-        val overlay = FrameLayout(context).apply {
-            visibility = View.GONE
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { closeQuickMenu() }
-        }
-
-        val card = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(12))
-            isClickable = true
-        }
-        menuCard = card
-
-        // Header: icon + app name (+ original name if aliased)
-        val headerRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(10))
-        }
-
-        val icon = ImageView(context).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-        }
-        menuIconView = icon
-
-        val titleCol = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-
-        val titleTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            typeface = Typeface.DEFAULT_BOLD
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        menuTitleView = titleTv
-
-        val subtitleTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            visibility = View.GONE
-        }
-        menuSubtitleView = subtitleTv
-
-        titleCol.addView(titleTv)
-        titleCol.addView(subtitleTv)
-
-        headerRow.addView(icon, LinearLayout.LayoutParams(dp(32), dp(32)))
-        headerRow.addView(
-            titleCol,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(10)
-            }
-        )
-        card.addView(
-            headerRow,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
-
-        // Default action buttons
-        val actionsBox = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        menuActionsContainer = actionsBox
-
-        val pinBtn = createMenuButton(context, "置顶到常用区", MenuButtonRole.PRIMARY) {
-            val entry = activeMenuEntry ?: return@createMenuButton
-            repository?.prefs?.togglePin(entry.packageName)
-            closeQuickMenu()
-            loadApps(forceRefresh = true)
-        }
-        menuPinButton = pinBtn
-
-        val aliasBtn = createMenuButton(context, "设置别名", MenuButtonRole.TONAL) {
-            enterAliasEditMode()
-        }
-
-        val hideBtn = createMenuButton(context, "隐藏此应用", MenuButtonRole.ERROR) {
-            val entry = activeMenuEntry ?: return@createMenuButton
-            repository?.prefs?.setHidden(entry.packageName, true)
-            closeQuickMenu()
-            loadApps(forceRefresh = true)
-        }
-
-        val infoBtn = createMenuButton(context, "应用详情", MenuButtonRole.TONAL) {
-            val entry = activeMenuEntry ?: return@createMenuButton
-            val opened = repository?.openAppInfo(entry.packageName) == true
-            if (!opened) {
-                host?.showToast("无法打开应用详情")
-            }
-            closeQuickMenu()
-            host?.dismissPanel()
-        }
-
-        val cancelBtn = createMenuButton(context, "取消", MenuButtonRole.MUTED) {
-            closeQuickMenu()
-        }
-
-        listOf(pinBtn, aliasBtn, hideBtn, infoBtn, cancelBtn).forEachIndexed { idx, btn ->
-            actionsBox.addView(
-                btn,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    if (idx > 0) topMargin = dp(6)
-                }
-            )
-        }
-
-        card.addView(
-            actionsBox,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
-
-        // Inline alias input container
-        val aliasBox = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-        }
-        menuAliasContainer = aliasBox
-
-        val aliasHint = TextView(context).apply {
-            text = "自定义应用别名（支持首字母与拼音检索）"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        }
-        menuAliasHintView = aliasHint
-
-        val aliasEdit = EditText(context).apply {
-            hint = "输入别名..."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            isSingleLine = true
-            imeOptions = EditorInfo.IME_ACTION_DONE
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_DONE) {
+            QuickActionOverlay(
+                entry = activeMenuEntry,
+                editingAlias = isEditingAlias,
+                aliasText = aliasInputText,
+                iconPx = iconPx,
+                onAliasTextChange = { aliasInputText = it },
+                onDismiss = { closeQuickMenu() },
+                onTogglePin = { entry ->
+                    repository?.prefs?.togglePin(entry.packageName)
+                    closeQuickMenu()
+                    loadApps(forceRefresh = true)
+                },
+                onEnterAliasEdit = { entry ->
+                    enterAliasEditMode(entry)
+                },
+                onSaveAlias = {
                     saveAliasAndClose()
-                    true
-                } else {
-                    false
+                },
+                onClearAlias = { entry ->
+                    repository?.prefs?.setAlias(entry.packageName, null)
+                    closeQuickMenu()
+                    loadApps(forceRefresh = true)
+                },
+                onHideApp = { entry ->
+                    repository?.prefs?.setHidden(entry.packageName, true)
+                    closeQuickMenu()
+                    loadApps(forceRefresh = true)
+                },
+                onOpenAppInfo = { entry ->
+                    val opened = repository?.openAppInfo(entry.packageName) == true
+                    if (!opened) {
+                        host.showToast("无法打开应用详情")
+                    }
+                    closeQuickMenu()
+                    host.dismissPanel()
+                }
+            )
+        }
+    }
+
+    @Composable
+    private fun TopHintBar(
+        highlighted: AppEntry?,
+        activeLetter: String?,
+        loading: Boolean,
+        onRefresh: () -> Unit
+    ) {
+        val hintText = when {
+            highlighted != null -> "[${highlighted.initial}] ${highlighted.label} · 松手打开"
+            activeLetter == AppRepository.STAR_SECTION -> "[★] 置顶与常用 · 左滑选应用"
+            activeLetter != null -> "[$activeLetter] 分类 · 左滑选应用"
+            loading -> "正在加载已安装应用..."
+            else -> "滑动字母定位，松手启动"
+        }
+
+        val targetContainer = when {
+            highlighted != null -> MaterialTheme.colorScheme.primaryContainer
+            activeLetter != null -> MaterialTheme.colorScheme.secondaryContainer
+            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+        val targetContent = when {
+            highlighted != null -> MaterialTheme.colorScheme.onPrimaryContainer
+            activeLetter != null -> MaterialTheme.colorScheme.onSecondaryContainer
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+
+        val containerColor by animateColorAsState(
+            targetValue = targetContainer,
+            animationSpec = tween(140),
+            label = "hint_pill_bg"
+        )
+        val contentColor by animateColorAsState(
+            targetValue = targetContent,
+            animationSpec = tween(140),
+            label = "hint_pill_fg"
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(
+                modifier = Modifier.weight(1f),
+                shape = CircleShape,
+                color = containerColor,
+                contentColor = contentColor
+            ) {
+                Text(
+                    text = hintText,
+                    fontSize = 12.sp,
+                    fontWeight = if (highlighted != null || activeLetter != null) {
+                        FontWeight.SemiBold
+                    } else {
+                        FontWeight.Medium
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
+
+            FilledTonalIconButton(
+                onClick = onRefresh,
+                modifier = Modifier.size(32.dp),
+                shape = CircleShape,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.primary
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "刷新",
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun SectionHeaderItem(header: ListItem.Header) {
+        val text = if (header.letter == AppRepository.STAR_SECTION) {
+            "★ 置顶与常用 (${header.count})"
+        } else {
+            "${header.letter} (${header.count})"
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 5.dp)
+        )
+    }
+
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    private fun AppRowCard(
+        entry: AppEntry,
+        iconBitmap: ImageBitmap,
+        selected: Boolean,
+        onClick: () -> Unit,
+        onLongClick: () -> Unit
+    ) {
+        val shape = RoundedCornerShape(12.dp)
+        val containerColor = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        }
+        val labelColor = if (selected) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        }
+        val border = if (selected) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        }
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick
+                ),
+            shape = shape,
+            color = containerColor,
+            border = border
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Image(
+                    bitmap = iconBitmap,
+                    contentDescription = entry.label,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                )
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Text(
+                    text = entry.label,
+                    fontSize = 14.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = labelColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                if (!selected && entry.isPinned) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = "已置顶",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .size(14.dp)
+                    )
+                } else if (!selected && entry.isFrequent && entry.initial == AppRepository.STAR_SECTION) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(start = 4.dp)
+                    ) {
+                        Text(
+                            text = "常用",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+
+                if (selected) {
+                    Text(
+                        text = "松手打开",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 6.dp)
+                    )
                 }
             }
         }
-        menuAliasEdit = aliasEdit
+    }
 
-        val aliasBtnRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
+    @Composable
+    private fun AlphabetIndexRail(
+        letters: List<String>,
+        availableLetters: Set<String>,
+        activeLetter: String?,
+        modifier: Modifier = Modifier
+    ) {
+        val primaryColor = MaterialTheme.colorScheme.primary
+        val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+        val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+        val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+        val density = LocalDensity.current
 
-        val saveBtn = createMenuButton(context, "保存", MenuButtonRole.PRIMARY) {
-            saveAliasAndClose()
-        }
-        val clearAliasBtn = createMenuButton(context, "清除别名", MenuButtonRole.ERROR) {
-            val entry = activeMenuEntry ?: return@createMenuButton
-            repository?.prefs?.setAlias(entry.packageName, null)
-            closeQuickMenu()
-            loadApps(forceRefresh = true)
-        }
-        val aliasCancelBtn = createMenuButton(context, "取消", MenuButtonRole.MUTED) {
-            closeQuickMenu()
-        }
+        Surface(
+            modifier = modifier,
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(vertical = 4.dp)
+            ) {
+                val count = letters.size.coerceAtLeast(1)
+                val slotHeightDp = maxHeight / count
+                val fontSizeSp = with(density) {
+                    (slotHeightDp.toPx() * 0.72f)
+                        .coerceIn(7.5.sp.toPx(), 11.sp.toPx())
+                        .toSp()
+                }
 
-        aliasBtnRow.addView(
-            saveBtn,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(6)
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    letters.forEach { letter ->
+                        val isSelected = letter == activeLetter
+                        val hasApps = letter in availableLetters
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .drawBehind {
+                                    if (isSelected) {
+                                        val radius = (size.minDimension * 0.44f)
+                                            .coerceAtLeast(6.dp.toPx())
+                                        drawCircle(
+                                            color = primaryColor,
+                                            radius = radius
+                                        )
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = letter,
+                                style = TextStyle(
+                                    fontSize = fontSizeSp,
+                                    lineHeight = fontSizeSp,
+                                    fontWeight = if (isSelected || hasApps) {
+                                        FontWeight.Bold
+                                    } else {
+                                        FontWeight.Normal
+                                    },
+                                    color = when {
+                                        isSelected -> onPrimaryColor
+                                        hasApps -> onSurfaceColor
+                                        else -> mutedColor
+                                    },
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
             }
-        )
-        aliasBtnRow.addView(
-            clearAliasBtn,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f).apply {
-                marginEnd = dp(6)
-            }
-        )
-        aliasBtnRow.addView(
-            aliasCancelBtn,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        )
-
-        aliasBox.addView(
-            aliasHint,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(6) }
-        )
-        aliasBox.addView(
-            aliasEdit,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
-        )
-        aliasBox.addView(
-            aliasBtnRow,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
-
-        card.addView(
-            aliasBox,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
-
-        overlay.addView(
-            card,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
-            ).apply {
-                marginStart = dp(12)
-                marginEnd = dp(12)
-            }
-        )
-
-        return overlay
-    }
-
-    private fun createMenuButton(
-        context: Context,
-        label: String,
-        role: MenuButtonRole,
-        onClick: () -> Unit
-    ): TextView {
-        val dp = { v: Int -> (v * density).toInt() }
-        return TextView(context).apply {
-            text = label
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(10), dp(9), dp(10), dp(9))
-            setOnClickListener { onClick() }
-        }.also {
-            menuButtons.add(it to role)
         }
     }
 
-    private fun showQuickMenu(entry: AppEntry) {
-        activeMenuEntry = entry
-        isEditingAlias = false
-
-        menuIconView?.setImageDrawable(entry.icon)
-        menuTitleView?.text = entry.label
-        if (entry.originalLabel != entry.label) {
-            menuSubtitleView?.text = "原名：${entry.originalLabel}"
-            menuSubtitleView?.visibility = View.VISIBLE
-        } else {
-            menuSubtitleView?.visibility = View.GONE
-        }
-
-        val pinnedNow = repository?.prefs?.isPinned(entry.packageName) ?: entry.isPinned
-        menuPinButton?.text = if (pinnedNow) "取消置顶" else "置顶到常用区"
-
-        menuActionsContainer?.visibility = View.VISIBLE
-        menuAliasContainer?.visibility = View.GONE
-        menuOverlay?.visibility = View.VISIBLE
-    }
-
-    private fun enterAliasEditMode() {
-        val entry = activeMenuEntry ?: return
-        val edit = menuAliasEdit ?: return
-        isEditingAlias = true
-        menuActionsContainer?.visibility = View.GONE
-        menuAliasContainer?.visibility = View.VISIBLE
-
-        val existingAlias = repository?.prefs?.getAlias(entry.packageName).orEmpty()
-        edit.setText(existingAlias)
-        edit.setSelection(existingAlias.length)
-
-        host?.setWindowFocusable(true)
-        edit.postDelayed({
-            if (!isEditingAlias) return@postDelayed
-            edit.requestFocus()
-            val imm = edit.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-            imm?.showSoftInput(edit, InputMethodManager.SHOW_IMPLICIT)
-        }, 60L)
-    }
-
-    private fun saveAliasAndClose() {
-        val entry = activeMenuEntry ?: return
-        val alias = menuAliasEdit?.text?.toString()?.trim()
-        repository?.prefs?.setAlias(entry.packageName, alias?.ifEmpty { null })
-        closeQuickMenu()
-        loadApps(forceRefresh = true)
-    }
-
-    private fun closeQuickMenu() {
-        if (isEditingAlias) {
-            menuAliasEdit?.let { edit ->
-                val imm = edit.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                imm?.hideSoftInputFromWindow(edit.windowToken, 0)
-                edit.clearFocus()
-            }
-            isEditingAlias = false
-            host?.setWindowFocusable(false)
-        }
-        activeMenuEntry = null
-        menuActionsContainer?.visibility = View.VISIBLE
-        menuAliasContainer?.visibility = View.GONE
-        menuOverlay?.visibility = View.GONE
-    }
-
-    override fun onThemeChanged(colors: MonetColors) {
-        this.colors = colors
-        refreshButton?.setTextColor(colors.primary)
-        (alphabetRail?.background as? GradientDrawable)?.setColor(colors.surfaceContainerHigh)
-        alphabetRail?.applyTheme(colors)
-        adapter?.applyTheme(colors)
-        refreshBannerAppearance()
-        applyMenuTheme(colors)
-    }
-
-    private fun applyMenuTheme(colors: MonetColors) {
-        val dp = { v: Int -> (v * density).toInt() }
-        menuOverlay?.setBackgroundColor(colors.scrimBackdrop)
-        menuCard?.background = GradientDrawable().apply {
-            setColor(colors.surfaceOverlay)
-            cornerRadius = 16f * density
-            setStroke(dp(1), colors.outlineVariant)
-        }
-        menuTitleView?.setTextColor(colors.onSurface)
-        menuSubtitleView?.setTextColor(colors.onSurfaceVariant)
-        menuAliasHintView?.setTextColor(colors.onSurfaceVariant)
-
-        menuAliasEdit?.apply {
-            setTextColor(colors.onSurface)
-            setHintTextColor(colors.onSurfaceVariant)
-            background = GradientDrawable().apply {
-                setColor(colors.surfaceContainer)
-                cornerRadius = 10f * density
-                setStroke(dp(1), colors.outline)
+    @Composable
+    private fun QuickActionOverlay(
+        entry: AppEntry?,
+        editingAlias: Boolean,
+        aliasText: String,
+        iconPx: Int,
+        onAliasTextChange: (String) -> Unit,
+        onDismiss: () -> Unit,
+        onTogglePin: (AppEntry) -> Unit,
+        onEnterAliasEdit: (AppEntry) -> Unit,
+        onSaveAlias: () -> Unit,
+        onClearAlias: (AppEntry) -> Unit,
+        onHideApp: (AppEntry) -> Unit,
+        onOpenAppInfo: (AppEntry) -> Unit
+    ) {
+        var lastEntry by remember { mutableStateOf<AppEntry?>(null) }
+        LaunchedEffect(entry) {
+            if (entry != null) {
+                lastEntry = entry
             }
         }
 
-        menuButtons.forEach { (btn, role) ->
-            val (bgColor, textColor) = when (role) {
-                MenuButtonRole.PRIMARY -> colors.primaryContainer to colors.onPrimaryContainer
-                MenuButtonRole.TONAL -> colors.secondaryContainer to colors.onSecondaryContainer
-                MenuButtonRole.ERROR -> colors.errorContainer to colors.onErrorContainer
-                MenuButtonRole.MUTED -> colors.surfaceContainerHigh to colors.onSurfaceVariant
+        AnimatedVisibility(
+            visible = entry != null,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(120))
+        ) {
+            val targetEntry = entry ?: lastEntry ?: return@AnimatedVisibility
+            val cacheKey = "${targetEntry.packageName}/${targetEntry.activityName}"
+            val iconBitmap = remember(cacheKey, iconPx, iconRevision) {
+                iconCache.getOrPut(cacheKey) {
+                    targetEntry.icon.toBitmap(iconPx, iconPx).asImageBitmap()
+                }
             }
-            btn.setTextColor(textColor)
-            btn.background = GradientDrawable().apply {
-                setColor(bgColor)
-                cornerRadius = 10f * density
+            val isPinnedNow = remember(targetEntry, iconRevision) {
+                repository?.prefs?.isPinned(targetEntry.packageName) ?: targetEntry.isPinned
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        ),
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 8.dp,
+                    shadowElevation = 10.dp
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Image(
+                                bitmap = iconBitmap,
+                                contentDescription = targetEntry.label,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = targetEntry.label,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = targetEntry.packageName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (targetEntry.originalLabel != targetEntry.label) {
+                                    Text(
+                                        text = "原名：${targetEntry.originalLabel}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+
+                        if (!editingAlias) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { onTogglePin(targetEntry) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Star,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(if (isPinnedNow) "取消置顶" else "置顶到常用区")
+                                }
+
+                                FilledTonalButton(
+                                    onClick = { onEnterAliasEdit(targetEntry) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("设置别名")
+                                }
+
+                                FilledTonalButton(
+                                    onClick = { onHideApp(targetEntry) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Delete,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("隐藏应用")
+                                }
+
+                                FilledTonalButton(
+                                    onClick = { onOpenAppInfo(targetEntry) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Info,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("应用详情")
+                                }
+
+                                TextButton(
+                                    onClick = onDismiss,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("取消")
+                                }
+                            }
+                        } else {
+                            val focusRequester = remember { FocusRequester() }
+                            val keyboardController = LocalSoftwareKeyboardController.current
+
+                            LaunchedEffect(Unit) {
+                                delay(60L)
+                                focusRequester.requestFocus()
+                                keyboardController?.show()
+                            }
+
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "自定义应用别名（支持首字母与拼音检索）",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                OutlinedTextField(
+                                    value = aliasText,
+                                    onValueChange = onAliasTextChange,
+                                    singleLine = true,
+                                    placeholder = { Text("输入别名...") },
+                                    shape = RoundedCornerShape(12.dp),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { onSaveAlias() }),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(focusRequester)
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Button(
+                                        onClick = onSaveAlias,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("保存", fontSize = 12.sp, maxLines = 1)
+                                    }
+
+                                    FilledTonalButton(
+                                        onClick = { onClearAlias(targetEntry) },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Delete,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("清除", fontSize = 12.sp, maxLines = 1)
+                                    }
+
+                                    FilledTonalButton(
+                                        onClick = onDismiss,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("取消", fontSize = 12.sp, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 
     override fun onShow() {
-        cancelPendingLongPress()
         clearSelection()
-        rootView?.requestLayout()
-
-        val repo = repository
-        val currentSig = repo?.prefs?.getStateSignature()
-        val cacheEmpty = repo?.getCachedSections().isNullOrEmpty()
+        val repo = repository ?: return
+        val currentSig = repo.prefs.getStateSignature()
+        val cacheEmpty = repo.getCachedSections().isEmpty()
         if (sections.isEmpty() || cacheEmpty || currentSig != lastPrefsSignature) {
             loadApps(forceRefresh = cacheEmpty || currentSig != lastPrefsSignature)
         }
     }
 
     override fun onHide() {
-        cancelPendingLongPress()
         closeQuickMenu()
         clearSelection()
     }
 
     override fun onExternalSlideEvent(action: Int, rawX: Float, rawY: Float): Boolean {
-        if (action == MotionEvent.ACTION_DOWN && menuOverlay?.visibility == View.VISIBLE) {
+        if ((action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) && activeMenuEntry != null) {
             closeQuickMenu()
         }
-        val area = slideAreaView ?: return false
-        if (area.width <= 0 || area.height <= 0) {
+
+        val slideRect = toScreenRect(slideAreaRootRect)
+        if (slideRect.isEmpty) {
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 clearSelection()
-                host?.dismissPanel()
+                hostRef?.dismissPanel()
             }
             return true
         }
-        area.getLocationOnScreen(locBuffer)
-        val localX = rawX - locBuffer[0]
-        val localY = rawY - locBuffer[1]
-        return handleLocalSlideEvent(action, localX, localY)
-    }
 
-    override fun onDestroy() {
-        cancelPendingLongPress()
-        closeQuickMenu()
-        repository?.stopPackageMonitor()
-        repository?.shutdown()
-        repository = null
-    }
-
-    private fun loadApps(forceRefresh: Boolean) {
-        previewBanner?.text = "正在加载已安装应用..."
-        val repo = repository ?: return
-        val signatureSnapshot = repo.prefs.getStateSignature()
-        repo.loadAppsAsync(forceRefresh) { loaded ->
-            lastPrefsSignature = signatureSnapshot
-            sections = loaded
-            rebuildFlatList(loaded)
-            resetBannerText()
-        }
-    }
-
-    private fun rebuildFlatList(loaded: List<AppSection>) {
-        flatItems.clear()
-        letterToHeaderPos.clear()
-
-        loaded.forEach { section ->
-            letterToHeaderPos[section.letter] = flatItems.size
-            flatItems.add(ListItem.Header(section.letter, section.apps.size))
-            section.apps.forEach { app ->
-                flatItems.add(ListItem.App(app))
-            }
-        }
-
-        alphabetRail?.setAvailableLetters(loaded.map { it.letter }.toSet())
-        adapter?.submit(flatItems)
-    }
-
-    private fun handleTouchFromPanel(event: MotionEvent): Boolean {
-        val area = slideAreaView ?: return false
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                localDownX = event.x
-                localDownY = event.y
-                longPressTriggered = false
-                cancelPendingLongPress()
-
-                handleLocalSlideEvent(MotionEvent.ACTION_DOWN, event.x, event.y)
-                val pressedApp = highlightedApp
-                if (pressedApp != null && !isPointOnRail(event.x)) {
-                    val runnable = Runnable {
-                        longPressRunnable = null
-                        longPressTriggered = true
-                        clearSelection()
-                        rootView?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                        showQuickMenu(pressedApp)
-                    }
-                    longPressRunnable = runnable
-                    area.postDelayed(runnable, LONG_PRESS_TIMEOUT_MS)
-                }
-                return true
-            }
-
-            MotionEvent.ACTION_MOVE -> {
-                if (longPressTriggered) {
-                    return true
-                }
-                if (longPressRunnable != null) {
-                    val distance = hypot(event.x - localDownX, event.y - localDownY)
-                    if (distance > touchSlop) {
-                        cancelPendingLongPress()
-                    }
-                }
-                return handleLocalSlideEvent(MotionEvent.ACTION_MOVE, event.x, event.y)
-            }
-
-            MotionEvent.ACTION_UP -> {
-                cancelPendingLongPress()
-                if (longPressTriggered) {
-                    longPressTriggered = false
-                    return true
-                }
-                return handleLocalSlideEvent(MotionEvent.ACTION_UP, event.x, event.y)
-            }
-
-            MotionEvent.ACTION_CANCEL -> {
-                cancelPendingLongPress()
-                if (longPressTriggered) {
-                    longPressTriggered = false
-                    return true
-                }
-                return handleLocalSlideEvent(MotionEvent.ACTION_CANCEL, event.x, event.y)
-            }
-        }
-        return false
-    }
-
-    private fun cancelPendingLongPress() {
-        longPressRunnable?.let { runnable ->
-            slideAreaView?.removeCallbacks(runnable)
-        }
-        longPressRunnable = null
-    }
-
-    private fun isPointOnRail(localX: Float): Boolean {
-        val rail = alphabetRail ?: return false
-        return localX >= rail.left - 6f * density
-    }
-
-    private fun handleLocalSlideEvent(action: Int, localX: Float, localY: Float): Boolean {
         when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                updateSelectionFromLocalCoords(
-                    localX = localX,
-                    localY = localY,
+                updateSelectionFromScreenCoords(
+                    rawX = rawX,
+                    rawY = rawY,
                     allowAutoScroll = action == MotionEvent.ACTION_MOVE
                 )
                 return true
@@ -761,13 +955,9 @@ class AppLauncherModule : OverlayModule {
                 val target = highlightedApp
                 clearSelection()
                 if (target != null) {
-                    val launched = repository?.launchApp(target) == true
-                    if (!launched) {
-                        host?.showToast("无法启动：${target.label}")
-                    }
-                    host?.dismissPanel()
+                    launchAppAndDismiss(target)
                 } else {
-                    host?.dismissPanel()
+                    hostRef?.dismissPanel()
                 }
                 return true
             }
@@ -780,73 +970,159 @@ class AppLauncherModule : OverlayModule {
         return false
     }
 
-    private fun updateSelectionFromLocalCoords(
-        localX: Float,
-        localY: Float,
+    override fun onDestroy() {
+        scrollJob?.cancel()
+        autoScrollJob?.cancel()
+        closeQuickMenu()
+        repository?.stopPackageMonitor()
+        repository?.shutdown()
+        repository = null
+        iconCache.clear()
+        hostRef = null
+        rootViewRef = null
+        lazyListStateRef = null
+        coroutineScopeRef = null
+    }
+
+    private fun ensureRepository(context: Context): AppRepository {
+        val existing = repository
+        if (existing != null) return existing
+        return AppRepository(context.applicationContext).also { repo ->
+            repository = repo
+            repo.startPackageMonitor {
+                iconCache.clear()
+                iconRevision++
+                loadApps(forceRefresh = true)
+            }
+        }
+    }
+
+    private fun loadApps(forceRefresh: Boolean) {
+        val repo = repository ?: return
+        isLoading = true
+        val signatureSnapshot = repo.prefs.getStateSignature()
+        repo.loadAppsAsync(forceRefresh) { loaded ->
+            lastPrefsSignature = signatureSnapshot
+            sections = loaded
+            rebuildFlatList(loaded)
+            isLoading = false
+        }
+    }
+
+    private fun rebuildFlatList(loaded: List<AppSection>) {
+        val items = mutableListOf<ListItem>()
+        val headerMap = HashMap<String, Int>()
+
+        loaded.forEach { section ->
+            headerMap[section.letter] = items.size
+            items.add(ListItem.Header(section.letter, section.apps.size))
+            section.apps.forEach { app ->
+                items.add(ListItem.App(app))
+            }
+        }
+
+        letterToHeaderPos = headerMap
+        availableLetters = loaded.map { it.letter }.toSet()
+        flatItems = items
+    }
+
+    private fun toScreenRect(rootRect: Rect): Rect {
+        if (rootRect.isEmpty) return Rect.Zero
+        val view = rootViewRef ?: return Rect.Zero
+        view.getLocationOnScreen(locBuffer)
+        return rootRect.translate(locBuffer[0].toFloat(), locBuffer[1].toFloat())
+    }
+
+    private fun updateSelectionFromScreenCoords(
+        rawX: Float,
+        rawY: Float,
         allowAutoScroll: Boolean
     ) {
-        val rail = alphabetRail ?: return
-        val rv = recyclerView ?: return
-        if (rail.width <= 0 || rail.height <= 0 || rv.width <= 0 || rv.height <= 0) return
+        val railRect = toScreenRect(railRootRect)
+        val listRect = toScreenRect(listAreaRootRect)
+        if (railRect.isEmpty || listRect.isEmpty) return
 
-        val railHitMargin = 6f * density
-        if (localX >= rail.left - railHitMargin) {
-            val railLocalY = localY - rail.top
-            val letter = rail.letterAtLocalY(railLocalY)
+        val railHitMarginPx = 6f * densityPx
+        if (rawX >= railRect.left - railHitMarginPx) {
+            val railLetters = currentRailLetters()
+            val letter = letterAtRailLocalY(rawY - railRect.top, railRect.height, railLetters)
             selectLetterOnly(letter)
             return
         }
 
-        val rvLocalX = localX - rv.left
-        val rvLocalY = localY - rv.top
-        if (rvLocalX < 0f || rvLocalY < 0f || rvLocalY > rv.height) {
-            setHighlightedApp(null)
+        if (rawX < listRect.left || rawX > listRect.right || rawY < listRect.top || rawY > listRect.bottom) {
+            updateHighlightedApp(null)
             return
         }
 
         if (allowAutoScroll) {
-            val edgeZone = 34f * density
-            if (rvLocalY < edgeZone) {
-                rv.scrollBy(0, -(14f * density).toInt())
-            } else if (rvLocalY > rv.height - edgeZone) {
-                rv.scrollBy(0, (14f * density).toInt())
+            val edgeZonePx = 34f * densityPx
+            val scrollStepPx = 14f * densityPx
+            if (rawY < listRect.top + edgeZonePx) {
+                triggerAutoScroll(-scrollStepPx)
+            } else if (rawY > listRect.bottom - edgeZonePx) {
+                triggerAutoScroll(scrollStepPx)
             }
         }
 
-        val probeX = rvLocalX.coerceIn(1f, (rv.width - 1).toFloat())
-        val child = rv.findChildViewUnder(probeX, rvLocalY)
-        if (child == null) {
-            setHighlightedApp(null)
+        val listState = lazyListStateRef ?: return
+        val listLocalY = rawY - listRect.top
+        val hitInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+            listLocalY >= info.offset && listLocalY <= info.offset + info.size
+        }
+        if (hitInfo == null || hitInfo.index !in flatItems.indices) {
+            updateHighlightedApp(null)
             return
         }
 
-        val pos = rv.getChildAdapterPosition(child)
-        if (pos == RecyclerView.NO_POSITION || pos !in flatItems.indices) {
-            setHighlightedApp(null)
-            return
-        }
-
-        when (val item = flatItems[pos]) {
+        when (val item = flatItems[hitInfo.index]) {
             is ListItem.App -> {
-                alphabetRail?.setActiveLetter(item.entry.initial)
                 activeLetter = item.entry.initial
-                setHighlightedApp(item.entry)
+                updateHighlightedApp(item.entry)
             }
 
             is ListItem.Header -> {
-                alphabetRail?.setActiveLetter(item.letter)
                 activeLetter = item.letter
-                setHighlightedApp(null)
-                showLetterHint(item.letter)
+                updateHighlightedApp(null)
             }
         }
+    }
+
+    private fun triggerAutoScroll(deltaPx: Float) {
+        val scope = coroutineScopeRef ?: return
+        val listState = lazyListStateRef ?: return
+        if (autoScrollJob?.isActive == true) return
+        autoScrollJob = scope.launch {
+            listState.scrollBy(deltaPx)
+        }
+    }
+
+    private fun currentRailLetters(): List<String> {
+        return if (AppRepository.STAR_SECTION in availableLetters) {
+            listOf(AppRepository.STAR_SECTION) + InitialLetterResolver.LETTERS
+        } else {
+            InitialLetterResolver.LETTERS
+        }
+    }
+
+    private fun letterAtRailLocalY(
+        localY: Float,
+        railHeightPx: Float,
+        letters: List<String>
+    ): String {
+        if (letters.isEmpty()) return InitialLetterResolver.LETTERS.first()
+        if (railHeightPx <= 0f) return letters.first()
+        val padTopPx = 4f * densityPx
+        val usableH = (railHeightPx - padTopPx * 2f).coerceAtLeast(1f)
+        val ratio = ((localY - padTopPx) / usableH).coerceIn(0f, 0.9999f)
+        val index = (ratio * letters.size).toInt().coerceIn(0, letters.lastIndex)
+        return letters[index]
     }
 
     private fun selectLetterOnly(letter: String) {
         if (activeLetter != letter) {
             activeLetter = letter
-            alphabetRail?.setActiveLetter(letter)
-            rootView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            performHaptic(HapticFeedbackConstants.CLOCK_TICK)
         }
 
         val targetLetter = if (letterToHeaderPos.containsKey(letter)) {
@@ -856,55 +1132,23 @@ class AppLauncherModule : OverlayModule {
         }
 
         if (targetLetter != null) {
-            letterToHeaderPos[targetLetter]?.let { pos ->
-                layoutManager?.scrollToPositionWithOffset(pos, 0)
+            val headerPos = letterToHeaderPos[targetLetter]
+            val scope = coroutineScopeRef
+            val listState = lazyListStateRef
+            if (headerPos != null && scope != null && listState != null) {
+                scrollJob?.cancel()
+                scrollJob = scope.launch {
+                    listState.scrollToItem(headerPos)
+                }
             }
         }
 
-        setHighlightedApp(null)
-        showLetterHint(letter)
-    }
-
-    private fun showLetterHint(letter: String) {
-        val c = colors ?: return
-        previewBanner?.text = if (letter == AppRepository.STAR_SECTION) {
-            "[★] 置顶与常用 · 左滑选应用，松手关闭"
-        } else {
-            "[$letter] 分类 · 左滑选具体应用，松手关闭"
-        }
-        previewBanner?.setTextColor(c.onSecondaryContainer)
-        (previewBanner?.background as? GradientDrawable)?.setColor(c.secondaryContainer)
-    }
-
-    private fun resetBannerText() {
-        val c = colors ?: return
-        val total = sections
-            .filter { it.letter != AppRepository.STAR_SECTION }
-            .sumOf { it.apps.size }
-        previewBanner?.text = "$total 个应用 · 选应用松手打开"
-        previewBanner?.setTextColor(c.onSurface)
-        (previewBanner?.background as? GradientDrawable)?.setColor(c.surfaceContainerHigh)
-    }
-
-    private fun refreshBannerAppearance() {
-        val entry = highlightedApp
-        val letter = activeLetter
-        when {
-            entry != null -> {
-                val c = colors ?: return
-                previewBanner?.text = "[${entry.initial}] ${entry.label} · 松手打开"
-                previewBanner?.setTextColor(c.onPrimaryContainer)
-                (previewBanner?.background as? GradientDrawable)?.setColor(c.primaryContainer)
-            }
-
-            letter != null -> showLetterHint(letter)
-            else -> resetBannerText()
-        }
+        highlightedApp = null
     }
 
     private fun findNearestAvailableLetter(letter: String): String? {
         if (letterToHeaderPos.isEmpty()) return null
-        val letters = alphabetRail?.getLetters() ?: InitialLetterResolver.LETTERS
+        val letters = currentRailLetters()
         val idx = letters.indexOf(letter).coerceAtLeast(0)
         for (offset in 1 until letters.size) {
             val down = idx + offset
@@ -919,210 +1163,65 @@ class AppLauncherModule : OverlayModule {
         return null
     }
 
-    private fun setHighlightedApp(entry: AppEntry?) {
-        if (highlightedApp == entry) return
+    private fun updateHighlightedApp(entry: AppEntry?) {
+        if (isSameEntry(highlightedApp, entry)) return
         highlightedApp = entry
-        adapter?.setHighlighted(entry)
         if (entry != null) {
-            rootView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            refreshBannerAppearance()
-        } else if (activeLetter == null) {
-            resetBannerText()
+            performHaptic(HapticFeedbackConstants.CLOCK_TICK)
         }
     }
 
     private fun clearSelection() {
         activeLetter = null
-        alphabetRail?.setActiveLetter(null)
         highlightedApp = null
-        adapter?.setHighlighted(null)
-        resetBannerText()
     }
 
-    private inner class AppListAdapter(
-        private val density: Float,
-        private var palette: MonetColors
-    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-
-        private var items: List<ListItem> = emptyList()
-        private var currentHighlightedKey: String? = null
-
-        private fun dp(v: Int): Int = (v * density).toInt()
-
-        private fun itemKey(entry: AppEntry): String =
-            "${entry.initial}|${entry.packageName}/${entry.activityName}"
-
-        fun applyTheme(newColors: MonetColors) {
-            palette = newColors
-            notifyDataSetChanged()
-        }
-
-        fun submit(newItems: List<ListItem>) {
-            items = newItems.toList()
-            notifyDataSetChanged()
-        }
-
-        fun setHighlighted(entry: AppEntry?) {
-            val newKey = entry?.let { itemKey(it) }
-            if (currentHighlightedKey == newKey) return
-            val oldKey = currentHighlightedKey
-            currentHighlightedKey = newKey
-
-            items.forEachIndexed { index, item ->
-                if (item is ListItem.App) {
-                    val key = itemKey(item.entry)
-                    if (key == oldKey || key == newKey) {
-                        notifyItemChanged(index)
-                    }
-                }
-            }
-        }
-
-        override fun getItemViewType(position: Int): Int {
-            return when (items[position]) {
-                is ListItem.Header -> TYPE_HEADER
-                is ListItem.App -> TYPE_APP
-            }
-        }
-
-        override fun getItemCount(): Int = items.size
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            return if (viewType == TYPE_HEADER) {
-                val tv = TextView(parent.context).apply {
-                    layoutParams = RecyclerView.LayoutParams(
-                        RecyclerView.LayoutParams.MATCH_PARENT,
-                        RecyclerView.LayoutParams.WRAP_CONTENT
-                    )
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    setPadding(dp(8), dp(8), dp(8), dp(3))
-                }
-                HeaderVH(tv)
-            } else {
-                val row = LinearLayout(parent.context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    layoutParams = RecyclerView.LayoutParams(
-                        RecyclerView.LayoutParams.MATCH_PARENT,
-                        RecyclerView.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        setMargins(dp(2), dp(2), dp(2), dp(2))
-                    }
-                    setPadding(dp(8), dp(7), dp(8), dp(7))
-                }
-
-                val icon = ImageView(parent.context).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                }
-
-                val label = TextView(parent.context).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginStart = dp(10)
-                    }
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                }
-
-                val tag = TextView(parent.context).apply {
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                    setPadding(dp(5), dp(1), dp(5), dp(1))
-                    visibility = View.GONE
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        marginStart = dp(4)
-                    }
-                }
-
-                val badge = TextView(parent.context).apply {
-                    text = "松手打开"
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                    visibility = View.GONE
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        marginStart = dp(6)
-                    }
-                }
-
-                row.addView(icon)
-                row.addView(label)
-                row.addView(tag)
-                row.addView(badge)
-                AppVH(row, icon, label, tag, badge)
-            }
-        }
-
-        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-            when (val item = items[position]) {
-                is ListItem.Header -> {
-                    val vh = holder as HeaderVH
-                    vh.title.text = if (item.letter == AppRepository.STAR_SECTION) {
-                        "★ 置顶与常用 (${item.count})"
-                    } else {
-                        "${item.letter} (${item.count})"
-                    }
-                    vh.title.setTextColor(palette.primary)
-                }
-
-                is ListItem.App -> {
-                    val vh = holder as AppVH
-                    val entry = item.entry
-                    vh.icon.setImageDrawable(entry.icon)
-                    vh.label.text = entry.label
-
-                    val selected = itemKey(entry) == currentHighlightedKey
-                    vh.label.setTextColor(
-                        if (selected) palette.onPrimaryContainer else palette.onSurface
-                    )
-
-                    if (!selected && entry.isPinned) {
-                        vh.tag.text = "★"
-                        vh.tag.setTextColor(palette.primary)
-                        vh.tag.background = null
-                        vh.tag.visibility = View.VISIBLE
-                    } else if (!selected && entry.isFrequent && entry.initial == AppRepository.STAR_SECTION) {
-                        vh.tag.text = "常用"
-                        vh.tag.setTextColor(palette.onSecondaryContainer)
-                        vh.tag.background = GradientDrawable().apply {
-                            setColor(palette.secondaryContainer)
-                            cornerRadius = 6f * density
-                        }
-                        vh.tag.visibility = View.VISIBLE
-                    } else {
-                        vh.tag.visibility = View.GONE
-                    }
-
-                    vh.badge.setTextColor(palette.primary)
-                    vh.badge.visibility = if (selected) View.VISIBLE else View.GONE
-                    vh.row.background = GradientDrawable().apply {
-                        setColor(if (selected) palette.primaryContainer else palette.surfaceContainer)
-                        cornerRadius = 10f * density
-                        if (selected) {
-                            setStroke(dp(1), palette.primary)
-                        }
-                    }
-                }
-            }
-        }
-
-        private inner class HeaderVH(val title: TextView) : RecyclerView.ViewHolder(title)
-        private inner class AppVH(
-            val row: LinearLayout,
-            val icon: ImageView,
-            val label: TextView,
-            val tag: TextView,
-            val badge: TextView
-        ) : RecyclerView.ViewHolder(row)
+    private fun isSameEntry(a: AppEntry?, b: AppEntry?): Boolean {
+        if (a === b) return true
+        if (a == null || b == null) return false
+        return a.initial == b.initial &&
+            a.packageName == b.packageName &&
+            a.activityName == b.activityName
     }
 
-    companion object {
-        private const val TYPE_HEADER = 0
-        private const val TYPE_APP = 1
-        private const val LONG_PRESS_TIMEOUT_MS = 450L
+    private fun launchAppAndDismiss(entry: AppEntry) {
+        val launched = repository?.launchApp(entry) == true
+        if (!launched) {
+            hostRef?.showToast("无法启动：${entry.label}")
+        }
+        hostRef?.dismissPanel()
+    }
+
+    private fun showQuickMenu(entry: AppEntry) {
+        isEditingAlias = false
+        aliasInputText = ""
+        activeMenuEntry = entry
+    }
+
+    private fun enterAliasEditMode(entry: AppEntry) {
+        aliasInputText = repository?.prefs?.getAlias(entry.packageName).orEmpty()
+        isEditingAlias = true
+        hostRef?.setWindowFocusable(true)
+    }
+
+    private fun saveAliasAndClose() {
+        val entry = activeMenuEntry ?: return
+        val cleaned = aliasInputText.trim().ifEmpty { null }
+        repository?.prefs?.setAlias(entry.packageName, cleaned)
+        closeQuickMenu()
+        loadApps(forceRefresh = true)
+    }
+
+    private fun closeQuickMenu() {
+        if (isEditingAlias) {
+            isEditingAlias = false
+            hostRef?.setWindowFocusable(false)
+        }
+        activeMenuEntry = null
+        aliasInputText = ""
+    }
+
+    private fun performHaptic(feedbackConstant: Int) {
+        rootViewRef?.performHapticFeedback(feedbackConstant)
     }
 }
